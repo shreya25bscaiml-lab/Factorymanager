@@ -90,6 +90,38 @@ export class Scene {
     this.width = viewport.width;
     this.height = viewport.height;
     this.layout = FactoryLayout.compute(this.width, this.height);
+    const hudBtns = this._getHudButtonRects(this.layout.hud);
+    this._hudHelpRect = hudBtns.help;
+    this._hudRestartRect = hudBtns.restart;
+  }
+
+  _getHudButtonRects(hud) {
+    const pad = 18;
+    const cy = hud.y + hud.h / 2;
+    const btnSize = 26;
+    const btnY = cy - btnSize / 2;
+    const restartX = hud.x + hud.w - pad - btnSize;
+    const helpX = restartX - btnSize - 8;
+    return {
+      help: { x: helpX, y: btnY, w: btnSize, h: btnSize },
+      restart: { x: restartX, y: btnY, w: btnSize, h: btnSize },
+    };
+  }
+
+  _getEndStateButtonRects() {
+    const cardW = Math.min(460, this.width - 36);
+    const cardH = 300;
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const y = cy - cardH / 2;
+    const btnW = 165;
+    const gap = 14;
+    const btnH = 40;
+    const btnY = y + cardH - 60;
+    return {
+      replay: { x: cx - btnW - gap / 2, y: btnY, w: btnW, h: btnH },
+      next: { x: cx + gap / 2, y: btnY, w: btnW, h: btnH },
+    };
   }
 
   /**
@@ -455,6 +487,9 @@ export class Scene {
         ? "Completed all training waves and production objectives."
         : `Completed all ${this.targetOrders} hazard-shift orders in time!`,
     };
+    const endBtns = this._getEndStateButtonRects();
+    this._replayButtonRect = endBtns.replay;
+    this._nextButtonRect = endBtns.next;
     this.gameState = GAME_CONFIG.states.LEVEL_COMPLETE;
   }
 
@@ -469,6 +504,9 @@ export class Scene {
       grade: "F",
       reason,
     };
+    const endBtns = this._getEndStateButtonRects();
+    this._replayButtonRect = endBtns.replay;
+    this._nextButtonRect = endBtns.next;
     this.gameState = GAME_CONFIG.states.GAME_OVER;
   }
 
