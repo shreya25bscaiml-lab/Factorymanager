@@ -75,7 +75,7 @@ export class OrderPanelRenderer {
       const cardY = listTop + idx * (cardH + cardGap);
       const cardRect = { x: x + pad, y: cardY, w: cardW, h: cardH };
       cardRects.set(order.id, cardRect);
-      OrderPanelRenderer._drawOrderCard(ctx, cardRect, order);
+      OrderPanelRenderer._drawOrderCard(ctx, cardRect, order, orderManager.noTimePressure);
     });
 
     // Floating completion popups
@@ -115,7 +115,7 @@ export class OrderPanelRenderer {
     ctx.restore();
   }
 
-  static _drawOrderCard(ctx, rect, order) {
+  static _drawOrderCard(ctx, rect, order, noTimePressure = false) {
     const { x, y, w, h } = rect;
     const itemCfg = GAME_CONFIG.orders.items[order.itemId];
     const color = itemCfg?.color ?? "#38bdf8";
@@ -179,13 +179,19 @@ export class OrderPanelRenderer {
     const timerColor =
       order.isCompleted
         ? "#34d399"
-        : ratio > 0.5
-          ? "#34d399"
-          : ratio > 0.25
-            ? "#fbbf24"
-            : "#f87171";
+        : noTimePressure
+          ? "#38bdf8"
+          : ratio > 0.5
+            ? "#34d399"
+            : ratio > 0.25
+              ? "#fbbf24"
+              : "#f87171";
 
-    if (ratio > 0 && !order.isCompleted) {
+    if (noTimePressure && !order.isCompleted) {
+      OrderPanelRenderer._roundRect(ctx, innerX, barY, innerW, barH, 3);
+      ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+      ctx.fill();
+    } else if (ratio > 0 && !order.isCompleted) {
       OrderPanelRenderer._roundRect(ctx, innerX, barY, Math.max(6, innerW * ratio), barH, 3);
       ctx.fillStyle = timerColor;
       ctx.fill();
@@ -194,7 +200,11 @@ export class OrderPanelRenderer {
     ctx.textAlign = "right";
     ctx.fillStyle = timerColor;
     ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-    ctx.fillText(order.isCompleted ? "✓" : `${Math.ceil(order.remaining)}s`, innerX + innerW, y + 32);
+    ctx.fillText(
+      order.isCompleted ? "✓" : noTimePressure ? "NO LIMIT" : `${Math.ceil(order.remaining)}s`,
+      innerX + innerW,
+      y + 32
+    );
   }
 
   static _roundRect(ctx, x, y, w, h, r) {

@@ -7,20 +7,24 @@ import { GAME_CONFIG } from "../config/gameConfig.js";
 export class OrderManager {
   /**
    * @param {number} [level=1]
+   * @param {object} [options]
+   * @param {boolean} [options.noTimePressure=false]
    */
-  constructor(level = 1) {
+  constructor(level = 1, options = {}) {
     this.level = level;
+    this.noTimePressure = Boolean(options.noTimePressure);
     this.score = 0;
     this.ordersCompleted = 0;
     this.totalCompletedQuantity = 0;
     this.scorePulse = 0;
     this._nextOrderId = 1;
+    this._trainingSequenceIndex = 0;
 
     this.orders = [];
     this.completionEffects = [];
 
     // Seed initial active orders
-    this._spawnOrder("component_module", 3, 40);
+    this._spawnOrder("component_module", 2, 40);
     this._spawnOrder("pressed_plate", 2, 50);
   }
 
@@ -113,21 +117,22 @@ export class OrderManager {
         order.completedTimer -= dt;
         if (order.completedTimer <= 0) {
           this.orders.splice(i, 1);
-          this._spawnRandomOrder();
+          this._spawnNextOrder();
         }
         continue;
       }
 
-      order.remaining -= dt;
-      if (order.remaining <= 0) {
-        // Expired order resets or gets replaced
-        this.orders.splice(i, 1);
-        this._spawnRandomOrder();
+      if (!this.noTimePressure) {
+        order.remaining -= dt;
+        if (order.remaining <= 0) {
+          this.orders.splice(i, 1);
+          this._spawnNextOrder();
+        }
       }
     }
 
     while (this.orders.length < Math.min(2, GAME_CONFIG.orders.maxActiveOrders)) {
-      this._spawnRandomOrder();
+      this._spawnNextOrder();
     }
 
     for (let i = this.completionEffects.length - 1; i >= 0; i--) {
@@ -170,7 +175,21 @@ export class OrderManager {
     });
   }
 
-  _spawnRandomOrder() {
+  _spawnNextOrder() {
+    if (this.noTimePressure) {
+      // Training sequence alternates item types & quantities to introduce changing orders
+      const trainingDeck = [
+        { itemId: "pressed_plate", qty: 3, patience: 50 },
+        { itemId: "component_module", qty: 2, patience: 40 },
+        { itemId: "pressed_plate", qty: 2, patience: 50 },
+        { itemId: "component_module", qty: 3, patience: 40 },
+      ];
+      const next = trainingDeck[this._trainingSequenceIndex % trainingDeck.length];
+      this._trainingSequenceIndex += 1;
+      this._spawnOrder(next.itemId, next.qty, next.patience);
+      return;
+    }
+
     const templates = GAME_CONFIG.orders.templates.filter(
       (t) => t.minLevel <= this.level
     );

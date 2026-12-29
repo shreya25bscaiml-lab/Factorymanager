@@ -24,16 +24,25 @@ export class Scene {
     this.gameState = GAME_CONFIG.states.PLAYING;
     this.level = levelCfg.level;
     this.levelName = levelCfg.name;
+    this.isTraining = Boolean(levelCfg.isTraining);
+    this.noTimePressure = Boolean(levelCfg.noTimePressure);
     this.credits = levelCfg.startingCredits;
-    this.revenue = 120;
+    this.revenue = 0;
     this.targetRevenue = levelCfg.targetRevenue;
     this.timeRemaining = levelCfg.timeLimitSeconds;
 
     this.slotManager = new SlotManager();
-    this.orderManager = new OrderManager(this.level);
+    this.orderManager = new OrderManager(this.level, {
+      noTimePressure: this.noTimePressure,
+    });
     this.targetOrders = levelCfg.targetOrders;
+    this.trainingMilestones = {
+      arranged: false,
+      optimized: this.slotManager.production?.efficiency > 1.0,
+    };
     this.dragState = null;
     this._dragThreshold = 6;
+    this._replayButtonRect = null;
   }
 
   /**
@@ -119,10 +128,20 @@ export class Scene {
   onPointerUp(x, y) {
     this.setPointer(x, y, true);
 
+    if (this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE) {
+      if (this._replayButtonRect && this._isPointInRect(x, y, this._replayButtonRect)) {
+        this._resetLevel1();
+      }
+      this.dragState = null;
+      return;
+    }
+
     if (this.dragState && this.dragState.isDragging) {
       const { sourceSlotIndex, targetSlotIndex } = this.dragState;
       if (targetSlotIndex !== null && targetSlotIndex !== sourceSlotIndex) {
-        this.slotManager.moveOrSwap(sourceSlotIndex, targetSlotIndex);
+        if (this.slotManager.moveOrSwap(sourceSlotIndex, targetSlotIndex)) {
+          this._onMachinesRearranged();
+        }
       }
       this.dragState = null;
       return;
@@ -167,11 +186,39 @@ export class Scene {
   handleClick(x, y) {
     const slotIndex = this._findSlotAt(x, y);
     if (slotIndex !== null) {
+      const prevPositions = this.slotManager.slots.map((s) => s.machineType).join(",");
       this.slotManager.handleSlotClick(slotIndex);
+      const nextPositions = this.slotManager.slots.map((s) => s.machineType).join(",");
+      if (prevPositions !== nextPositions) {
+        this._onMachinesRearranged();
+      }
       return;
     }
 
     this.slotManager.selectedSlotIndex = null;
+  }
+
+  _onMachinesRearranged() {
+    this.trainingMilestones.arranged = true;
+    if (this.slotManager.production?.efficiency > 1.0) {
+      this.trainingMilestones.optimized = true;
+    }
+  }
+
+  _resetLevel1() {
+    const levelCfg = GAME_CONFIG.levels[0];
+    this.gameState = GAME_CONFIG.states.PLAYING;
+    this.credits = levelCfg.startingCredits;
+    this.revenue = 0;
+    this.timeRemaining = levelCfg.timeLimitSeconds;
+    this.slotManager = new SlotManager();
+    this.orderManager = new OrderManager(this.level, {
+      noTimePressure: this.noTimePressure,
+    });
+    this.trainingMilestones = {
+      arranged: false,
+      optimized: this.slotManager.production?.efficiency > 1.0,
+    };
   }
 
   _findSlotAt(x, y) {
@@ -194,7 +241,10 @@ export class Scene {
 
     if (this.gameState !== GAME_CONFIG.states.PLAYING) return;
 
-    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    if (!this.noTimePressure && this.timeRemaining !== null) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    }
+
     const prod = this.slotManager.production;
 
     for (const slot of this.slotManager.slots) {
@@ -254,6 +304,10 @@ export class Scene {
       this.credits += result.creditsEarned;
       this.revenue += result.creditsEarned;
     }
+
+    if (this.orderManager.ordersCompleted >= this.targetOrders) {
+      this.gameState = GAME_CONFIG.states.LEVEL_COMPLETE;
+    }
   }
 
   /**
@@ -275,6 +329,10 @@ export class Scene {
     this._drawHud(ctx, this.layout.hud, fps);
     this._drawProductionArea(ctx, this.layout);
     OrderPanelRenderer.drawPanel(ctx, this.layout.orderPanel, this.orderManager);
+
+    if (this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE) {
+      this._drawLevelCompleteOverlay(ctx);
+    }
   }
 
   _drawBackgroundGrid(ctx) {
@@ -342,12 +400,17 @@ export class Scene {
     ctx.fillStyle = "#94a3b8";
     ctx.fillText(`${fps} FPS`, x + w - pad, cy);
 
-    const mins = Math.floor(this.timeRemaining / 60);
-    const secs = Math.floor(this.timeRemaining % 60)
-      .toString()
-      .padStart(2, "0");
-    ctx.fillStyle = "#e2e8f0";
-    ctx.fillText(`TIME ${mins}:${secs}`, x + w - pad - 68, cy);
+    if (this.noTimePressure || this.timeRemaining === null) {
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillText("UNTIMED", x + w - pad - 68, cy);
+    } else {
+      const mins = Math.floor(this.timeRemaining / 60);
+      const secs = Math.floor(this.timeRemaining % 60)
+        .toString()
+        .padStart(2, "0");
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillText(`TIME ${mins}:${secs}`, x + w - pad - 68, cy);
+    }
 
     ctx.restore();
   }
@@ -411,13 +474,21 @@ export class Scene {
 
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    ctx.fillStyle = isDragging || hasSelection ? "#7dd3fc" : "#64748b";
+    ctx.fillStyle = isDragging || hasSelection ? "#7dd3fc" : "#94a3b8";
     ctx.font = "11px system-ui, -apple-system, sans-serif";
-    const hint = isDragging
-      ? "Release over any of the 4 slots to place or swap"
-      : hasSelection
-        ? "Click any of the 4 slots to move or swap the selected machine"
-        : "Drag or click Assembler / Presser to reposition across the 4 slots";
+    let hint;
+    if (isDragging) {
+      hint = "Release over any of the 4 slots to place or swap";
+    } else if (hasSelection) {
+      hint = "Click any of the 4 slots to move or swap the selected machine";
+    } else if (this.isTraining) {
+      const m1 = this.trainingMilestones.arranged ? "✓" : "○";
+      const m2 = this.trainingMilestones.optimized ? "✓" : "○";
+      const m3 = `${this.orderManager.ordersCompleted}/${this.targetOrders}`;
+      hint = `Training: [${m1}] Rearrange Machines  •  [${m2}] Direct Feed (115%)  •  [${m3}] Changing Orders`;
+    } else {
+      hint = "Drag or click Assembler / Presser to reposition across the 4 slots";
+    }
     ctx.fillText(hint, area.x + area.w / 2, area.y + area.h - 10);
 
     ctx.restore();
@@ -458,6 +529,66 @@ export class Scene {
     ctx.moveTo(x1, y);
     ctx.lineTo(x2, y);
     ctx.stroke();
+
+    ctx.restore();
+  }
+
+  _drawLevelCompleteOverlay(ctx) {
+    ctx.save();
+    ctx.fillStyle = "rgba(11, 15, 23, 0.78)";
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const cardW = Math.min(420, this.width - 40);
+    const cardH = 240;
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const x = cx - cardW / 2;
+    const y = cy - cardH / 2;
+
+    this._roundRect(ctx, x, y, cardW, cardH, 16);
+    ctx.fillStyle = "#101726";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#34d399";
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = "#34d399";
+    ctx.font = "700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText("TRAINING COMPLETE", cx, y + 24);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "700 22px system-ui, -apple-system, sans-serif";
+    ctx.fillText(this.levelName, cx, y + 48);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText(
+      `SCORE: ${this.orderManager.score}   •   ORDERS: ${this.orderManager.ordersCompleted}/${this.targetOrders}`,
+      cx,
+      y + 98
+    );
+    ctx.fillText(
+      `CREDITS: $${this.credits}   •   ITEMS: ${this.orderManager.totalCompletedQuantity}`,
+      cx,
+      y + 124
+    );
+
+    const btnW = 180;
+    const btnH = 42;
+    const btnX = cx - btnW / 2;
+    const btnY = y + cardH - 64;
+    this._replayButtonRect = { x: btnX, y: btnY, w: btnW, h: btnH };
+
+    this._roundRect(ctx, btnX, btnY, btnW, btnH, 10);
+    ctx.fillStyle = "#34d399";
+    ctx.fill();
+
+    ctx.fillStyle = "#062e24";
+    ctx.textBaseline = "middle";
+    ctx.font = "700 14px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Replay Training", cx, btnY + btnH / 2);
 
     ctx.restore();
   }

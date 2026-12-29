@@ -167,13 +167,15 @@ export const ORDERS_CONFIG = deepFreeze({
 export const LEVELS_CONFIG = deepFreeze([
   {
     level: 1,
-    name: "Shift 1: Startup Line",
+    name: "Level 1: Training Line",
+    isTraining: true,
+    noTimePressure: true,
     startingCredits: 200,
     targetRevenue: 400,
-    targetOrders: 5,
-    timeLimitSeconds: 120,
+    targetOrders: 4,
+    timeLimitSeconds: null,
     orderSpawnInterval: 10,
-    unlockedSlots: [0, 1],
+    unlockedSlots: [0, 1, 2, 3],
     blockerChancePerMinute: 0.0,
   },
   {
