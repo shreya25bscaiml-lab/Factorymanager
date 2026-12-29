@@ -1,6 +1,7 @@
 import { GAME_CONFIG, MACHINE_TYPES } from "../config/gameConfig.js";
 import { FactoryLayout } from "../factory/FactoryLayout.js";
 import { MachineRenderer } from "../factory/MachineRenderer.js";
+import { OrderManager } from "../factory/OrderManager.js";
 import { OrderPanelRenderer } from "../factory/OrderPanelRenderer.js";
 import { SlotManager } from "../factory/SlotManager.js";
 
@@ -29,30 +30,10 @@ export class Scene {
     this.timeRemaining = levelCfg.timeLimitSeconds;
 
     this.slotManager = new SlotManager();
+    this.orderManager = new OrderManager(this.level);
+    this.targetOrders = levelCfg.targetOrders;
     this.dragState = null;
     this._dragThreshold = 6;
-
-    // Sample active orders from centralized order config
-    this.orders = [
-      {
-        id: "ord-1",
-        itemId: "component_module",
-        quantity: 3,
-        delivered: 1,
-        reward: GAME_CONFIG.orders.items.component_module.baseValue * 3,
-        patience: 40,
-        remaining: 28,
-      },
-      {
-        id: "ord-2",
-        itemId: "pressed_plate",
-        quantity: 2,
-        delivered: 0,
-        reward: GAME_CONFIG.orders.items.pressed_plate.baseValue * 2,
-        patience: 50,
-        remaining: 39,
-      },
-    ];
   }
 
   /**
@@ -229,13 +210,7 @@ export class Scene {
       }
     }
 
-    for (const order of this.orders) {
-      order.remaining -= dt;
-      if (order.remaining <= 0) {
-        order.remaining = order.patience;
-        order.delivered = 0;
-      }
-    }
+    this.orderManager.update(dt);
   }
 
   _completeMachineCycle(slot, prod) {
@@ -268,24 +243,10 @@ export class Scene {
   }
 
   _deliverItem(itemId) {
-    const itemCfg = GAME_CONFIG.orders.items[itemId];
-    const baseValue = itemCfg?.baseValue ?? 0;
-
-    const matchingOrder = this.orders.find(
-      (o) => o.itemId === itemId && o.delivered < o.quantity
-    );
-
-    if (matchingOrder) {
-      matchingOrder.delivered += 1;
-      if (matchingOrder.delivered >= matchingOrder.quantity) {
-        this.credits += matchingOrder.reward;
-        this.revenue += matchingOrder.reward;
-        matchingOrder.delivered = 0;
-        matchingOrder.remaining = matchingOrder.patience;
-      }
-    } else {
-      this.credits += baseValue;
-      this.revenue += baseValue;
+    const result = this.orderManager.deliverItem(itemId);
+    if (result.creditsEarned > 0) {
+      this.credits += result.creditsEarned;
+      this.revenue += result.creditsEarned;
     }
   }
 
@@ -307,7 +268,7 @@ export class Scene {
 
     this._drawHud(ctx, this.layout.hud, fps);
     this._drawProductionArea(ctx, this.layout);
-    OrderPanelRenderer.drawPanel(ctx, this.layout.orderPanel, this.orders);
+    OrderPanelRenderer.drawPanel(ctx, this.layout.orderPanel, this.orderManager);
   }
 
   _drawBackgroundGrid(ctx) {
@@ -348,14 +309,21 @@ export class Scene {
     ctx.font = "700 15px system-ui, -apple-system, sans-serif";
     ctx.fillText(this.levelName, x + pad, cy);
 
-    const statsX = x + Math.min(280, Math.round(w * 0.34));
-    if (w > 560) {
+    const statsX = x + Math.min(240, Math.round(w * 0.25));
+    if (w > 600) {
       ctx.font = "600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      ctx.fillStyle = this.orderManager.scorePulse > 0.2 ? "#6ee7b7" : "#fbbf24";
+      ctx.fillText(`SCORE ${this.orderManager.score}`, statsX, cy);
+
       ctx.fillStyle = "#34d399";
-      ctx.fillText(`CREDITS $${this.credits}`, statsX, cy);
+      ctx.fillText(`CREDITS $${this.credits}`, statsX + 120, cy);
 
       ctx.fillStyle = "#38bdf8";
-      ctx.fillText(`TARGET $${this.revenue}/$${this.targetRevenue}`, statsX + 145, cy);
+      ctx.fillText(
+        `ORDERS ${this.orderManager.ordersCompleted}/${this.targetOrders}`,
+        statsX + 250,
+        cy
+      );
     }
 
     ctx.textAlign = "right";
