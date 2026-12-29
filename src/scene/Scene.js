@@ -600,6 +600,9 @@ export class Scene {
       const nextShift = Math.ceil(this.blockerManager.getTimeUntilMove());
       msg = `Hazard Blocker Active (shifts in ${nextShift}s) — drag blocked machine to an open slot!`;
       color = "#f87171";
+    } else if (prod.arrangementLabel === "CONVEYOR OBSTRUCTED") {
+      msg = "Conveyor Obstructed by Hazard — keep Assembler & Presser adjacent on open slots!";
+      color = "#f87171";
     } else if (demanded === "component_module" && prod.isChained) {
       msg = "Demand: Component Modules — swap Presser before Assembler to output Modules directly";
       color = "#fbbf24";
@@ -642,7 +645,9 @@ export class Scene {
 
   _drawConveyorTrack(ctx, conveyor) {
     const { x1, x2, y } = conveyor;
-    const isChained = this.slotManager.production?.isChained;
+    const prod = this.slotManager.production;
+    const isChained = prod?.isChained;
+    const isObstructed = prod?.arrangementLabel === "CONVEYOR OBSTRUCTED";
     ctx.save();
 
     ctx.strokeStyle = "#1e293b";
@@ -653,10 +658,14 @@ export class Scene {
     ctx.lineTo(x2, y);
     ctx.stroke();
 
-    ctx.strokeStyle = isChained ? "rgba(52, 211, 153, 0.55)" : "rgba(251, 191, 36, 0.3)";
+    ctx.strokeStyle = isObstructed
+      ? "rgba(248, 113, 113, 0.55)"
+      : isChained
+        ? "rgba(52, 211, 153, 0.55)"
+        : "rgba(251, 191, 36, 0.3)";
     ctx.lineWidth = 3;
     ctx.setLineDash([10, 14]);
-    ctx.lineDashOffset = -(this.elapsed * (isChained ? 44 : 24));
+    ctx.lineDashOffset = isObstructed ? 0 : -(this.elapsed * (isChained ? 44 : 24));
     ctx.beginPath();
     ctx.moveTo(x1, y);
     ctx.lineTo(x2, y);
