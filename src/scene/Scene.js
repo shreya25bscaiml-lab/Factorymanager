@@ -20,7 +20,20 @@ export class Scene {
     this.pointer = { x: null, y: null, active: false };
     this.layout = null;
 
-    const levelCfg = GAME_CONFIG.levels[0];
+    this.dragState = null;
+    this._dragThreshold = 6;
+    this._replayButtonRect = null;
+    this._nextButtonRect = null;
+    this._levelIndex = 0;
+
+    this._loadLevel(0);
+  }
+
+  _loadLevel(levelIndex) {
+    const clampedIndex = Math.max(0, Math.min(levelIndex, GAME_CONFIG.levels.length - 1));
+    const levelCfg = GAME_CONFIG.levels[clampedIndex];
+
+    this._levelIndex = clampedIndex;
     this.gameState = GAME_CONFIG.states.PLAYING;
     this.level = levelCfg.level;
     this.levelName = levelCfg.name;
@@ -29,20 +42,20 @@ export class Scene {
     this.credits = levelCfg.startingCredits;
     this.revenue = 0;
     this.targetRevenue = levelCfg.targetRevenue;
+    this.targetOrders = levelCfg.targetOrders;
     this.timeRemaining = levelCfg.timeLimitSeconds;
 
     this.slotManager = new SlotManager();
     this.orderManager = new OrderManager(this.level, {
       noTimePressure: this.noTimePressure,
     });
-    this.targetOrders = levelCfg.targetOrders;
     this.trainingMilestones = {
       arranged: false,
       optimized: this.slotManager.production?.efficiency > 1.0,
     };
     this.dragState = null;
-    this._dragThreshold = 6;
     this._replayButtonRect = null;
+    this._nextButtonRect = null;
   }
 
   /**
@@ -129,8 +142,10 @@ export class Scene {
     this.setPointer(x, y, true);
 
     if (this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE) {
-      if (this._replayButtonRect && this._isPointInRect(x, y, this._replayButtonRect)) {
-        this._resetLevel1();
+      if (this._nextButtonRect && this._isPointInRect(x, y, this._nextButtonRect)) {
+        this._loadLevel(this._levelIndex + 1);
+      } else if (this._replayButtonRect && this._isPointInRect(x, y, this._replayButtonRect)) {
+        this._loadLevel(this._levelIndex);
       }
       this.dragState = null;
       return;
@@ -169,6 +184,16 @@ export class Scene {
       return "default";
     }
 
+    if (this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE) {
+      if (
+        (this._replayButtonRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._replayButtonRect)) ||
+        (this._nextButtonRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._nextButtonRect))
+      ) {
+        return "pointer";
+      }
+      return "default";
+    }
+
     const hoveredIdx = this._findSlotAt(this.pointer.x, this.pointer.y);
     if (hoveredIdx === null) return "default";
 
@@ -203,22 +228,6 @@ export class Scene {
     if (this.slotManager.production?.efficiency > 1.0) {
       this.trainingMilestones.optimized = true;
     }
-  }
-
-  _resetLevel1() {
-    const levelCfg = GAME_CONFIG.levels[0];
-    this.gameState = GAME_CONFIG.states.PLAYING;
-    this.credits = levelCfg.startingCredits;
-    this.revenue = 0;
-    this.timeRemaining = levelCfg.timeLimitSeconds;
-    this.slotManager = new SlotManager();
-    this.orderManager = new OrderManager(this.level, {
-      noTimePressure: this.noTimePressure,
-    });
-    this.trainingMilestones = {
-      arranged: false,
-      optimized: this.slotManager.production?.efficiency > 1.0,
-    };
   }
 
   _findSlotAt(x, y) {
@@ -575,20 +584,53 @@ export class Scene {
       y + 124
     );
 
-    const btnW = 180;
-    const btnH = 42;
-    const btnX = cx - btnW / 2;
-    const btnY = y + cardH - 64;
-    this._replayButtonRect = { x: btnX, y: btnY, w: btnW, h: btnH };
+    const hasNextLevel = this._levelIndex + 1 < GAME_CONFIG.levels.length;
+    const btnH = 40;
+    const btnY = y + cardH - 60;
 
-    this._roundRect(ctx, btnX, btnY, btnW, btnH, 10);
-    ctx.fillStyle = "#34d399";
-    ctx.fill();
+    if (hasNextLevel) {
+      const btnW = 155;
+      const gap = 14;
+      const replayX = cx - btnW - gap / 2;
+      const nextX = cx + gap / 2;
 
-    ctx.fillStyle = "#062e24";
-    ctx.textBaseline = "middle";
-    ctx.font = "700 14px system-ui, -apple-system, sans-serif";
-    ctx.fillText("Replay Training", cx, btnY + btnH / 2);
+      this._replayButtonRect = { x: replayX, y: btnY, w: btnW, h: btnH };
+      this._nextButtonRect = { x: nextX, y: btnY, w: btnW, h: btnH };
+
+      this._roundRect(ctx, replayX, btnY, btnW, btnH, 10);
+      ctx.fillStyle = "#1e293b";
+      ctx.fill();
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = "#475569";
+      ctx.stroke();
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.textBaseline = "middle";
+      ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+      ctx.fillText("Replay Level", replayX + btnW / 2, btnY + btnH / 2);
+
+      this._roundRect(ctx, nextX, btnY, btnW, btnH, 10);
+      ctx.fillStyle = "#34d399";
+      ctx.fill();
+
+      ctx.fillStyle = "#062e24";
+      ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+      ctx.fillText("Next Level →", nextX + btnW / 2, btnY + btnH / 2);
+    } else {
+      const btnW = 180;
+      const btnX = cx - btnW / 2;
+      this._replayButtonRect = { x: btnX, y: btnY, w: btnW, h: btnH };
+      this._nextButtonRect = null;
+
+      this._roundRect(ctx, btnX, btnY, btnW, btnH, 10);
+      ctx.fillStyle = "#34d399";
+      ctx.fill();
+
+      ctx.fillStyle = "#062e24";
+      ctx.textBaseline = "middle";
+      ctx.font = "700 14px system-ui, -apple-system, sans-serif";
+      ctx.fillText("Replay Training", cx, btnY + btnH / 2);
+    }
 
     ctx.restore();
   }
