@@ -529,12 +529,19 @@ export class Scene {
 
   _drawArrangementInsight(ctx, x, y, w, prod) {
     ctx.save();
+    const demanded = this.orderManager.getPrimaryDemandedItem();
     let msg;
     let color;
 
-    if (!prod.isChained) {
-      msg = "Outcome: Presser STARVED (place Assembler left of Presser to craft Pressed Plates)";
+    if (demanded === "component_module" && prod.isChained) {
+      msg = "Demand: Component Modules — swap Presser before Assembler to output Modules directly";
       color = "#fbbf24";
+    } else if (demanded === "pressed_plate" && !prod.isChained) {
+      msg = "Demand: Pressed Plates — place Assembler left of Presser to craft Plates";
+      color = "#fbbf24";
+    } else if (!prod.isChained) {
+      msg = "Direct Assembler Output: producing Component Modules (Presser idle)";
+      color = "#38bdf8";
     } else if (prod.gapSlots === 0) {
       msg = "Optimal Sequence: Direct Feed (115%) — Assembler feeds Presser with zero delay";
       color = "#34d399";

@@ -18,14 +18,13 @@ export class OrderManager {
     this.totalCompletedQuantity = 0;
     this.scorePulse = 0;
     this._nextOrderId = 1;
-    this._trainingSequenceIndex = 0;
+    this._waveIndex = 0;
 
     this.orders = [];
     this.completionEffects = [];
 
-    // Seed initial active orders
-    this._spawnOrder("component_module", 2, 40);
-    this._spawnOrder("pressed_plate", 2, 50);
+    // Start with Wave 1 so players experience progressively changing demands
+    this._spawnNextOrder();
   }
 
   /**
@@ -131,7 +130,7 @@ export class OrderManager {
       }
     }
 
-    while (this.orders.length < Math.min(2, GAME_CONFIG.orders.maxActiveOrders)) {
+    while (this.orders.length < (this.noTimePressure ? 1 : Math.min(2, GAME_CONFIG.orders.maxActiveOrders))) {
       this._spawnNextOrder();
     }
 
@@ -158,7 +157,17 @@ export class OrderManager {
     return remaining;
   }
 
-  _spawnOrder(itemId, quantity, patience) {
+  /**
+   * Returns the primary item type currently demanded by active orders,
+   * or null if no incomplete orders are active.
+   * @returns {string|null}
+   */
+  getPrimaryDemandedItem() {
+    const active = this.orders.find((o) => !o.isCompleted);
+    return active ? active.itemId : null;
+  }
+
+  _spawnOrder(itemId, quantity, patience, waveLabel = null) {
     const itemCfg = GAME_CONFIG.orders.items[itemId];
     const reward = (itemCfg?.baseValue ?? 50) * quantity;
 
@@ -170,6 +179,7 @@ export class OrderManager {
       reward,
       patience,
       remaining: patience,
+      waveLabel,
       isCompleted: false,
       completedTimer: 0,
     });
@@ -177,16 +187,19 @@ export class OrderManager {
 
   _spawnNextOrder() {
     if (this.noTimePressure) {
-      // Training sequence alternates item types & quantities to introduce changing orders
-      const trainingDeck = [
-        { itemId: "pressed_plate", qty: 3, patience: 50 },
-        { itemId: "component_module", qty: 2, patience: 40 },
-        { itemId: "pressed_plate", qty: 2, patience: 50 },
-        { itemId: "component_module", qty: 3, patience: 40 },
+      // Progressively changing order waves that reward adapting machine sequence
+      const progressiveWaves = [
+        { itemId: "component_module", qty: 2, patience: 40, label: "Wave 1 • Module Demand" },
+        { itemId: "pressed_plate", qty: 2, patience: 45, label: "Wave 2 • Pressed Batch" },
+        { itemId: "component_module", qty: 3, patience: 40, label: "Wave 3 • Module Surge" },
+        { itemId: "pressed_plate", qty: 4, patience: 50, label: "Wave 4 • Heavy Plates" },
       ];
-      const next = trainingDeck[this._trainingSequenceIndex % trainingDeck.length];
-      this._trainingSequenceIndex += 1;
-      this._spawnOrder(next.itemId, next.qty, next.patience);
+      const waveIdx = this._waveIndex;
+      const base = progressiveWaves[waveIdx % progressiveWaves.length];
+      const cycleEscalation = Math.floor(waveIdx / progressiveWaves.length);
+      this._waveIndex += 1;
+
+      this._spawnOrder(base.itemId, base.qty + cycleEscalation, base.patience, base.label);
       return;
     }
 
@@ -195,9 +208,13 @@ export class OrderManager {
     );
     const pool = templates.length > 0 ? templates : GAME_CONFIG.orders.templates;
     const tpl = pool[Math.floor(Math.random() * pool.length)];
+    // Progressively scale order quantities as more orders are completed
+    const progressionBonus = Math.min(2, Math.floor(this.ordersCompleted / 3));
     const qty =
-      tpl.minQty + Math.floor(Math.random() * (tpl.maxQty - tpl.minQty + 1));
+      tpl.minQty +
+      progressionBonus +
+      Math.floor(Math.random() * (tpl.maxQty - tpl.minQty + 1));
 
-    this._spawnOrder(tpl.itemId, qty, tpl.patienceSeconds);
+    this._spawnOrder(tpl.itemId, qty, tpl.patienceSeconds, `Order #${this._nextOrderId}`);
   }
 }

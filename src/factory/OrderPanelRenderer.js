@@ -142,7 +142,13 @@ export class OrderPanelRenderer {
     ctx.textAlign = "left";
     ctx.fillStyle = "#f1f5f9";
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
-    ctx.fillText(label, innerX, y + 11);
+    ctx.fillText(order.waveLabel ? `${label}` : label, innerX, y + 11);
+
+    if (order.waveLabel && h >= 100) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      ctx.fillText(order.waveLabel.toUpperCase(), innerX, y + 64);
+    }
 
     ctx.textAlign = "right";
     ctx.fillStyle = "#34d399";
