@@ -203,6 +203,12 @@ export class Scene {
         continue;
       }
 
+      // Presser requires at least 1 input item to run a cycle
+      if (slot.machineType === MACHINE_TYPES.PRESSER && slot.inputCount <= 0) {
+        slot.progress = 0;
+        continue;
+      }
+
       slot.progress += dt / slot.cycleTime;
       if (slot.progress >= 1) {
         slot.progress -= 1;
