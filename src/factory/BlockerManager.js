@@ -62,4 +62,26 @@ export class BlockerManager {
   getTimeUntilMove() {
     return Math.max(0, this.moveTimer);
   }
+
+  /**
+   * Returns the slot index the blocker will move into next.
+   * @returns {number|null}
+   */
+  getNextSlotIndex() {
+    if (!this.enabled || this.activeSlotIndex === null) return null;
+    let next = this.activeSlotIndex + this._direction;
+    if (next >= this.slotCount || next < 0) {
+      next = this.activeSlotIndex - this._direction;
+    }
+    return next;
+  }
+
+  /**
+   * Returns true during the telegraph window right before the blocker moves.
+   * @param {number} [thresholdSeconds=2.2]
+   * @returns {boolean}
+   */
+  isWarningActive(thresholdSeconds = 2.2) {
+    return this.enabled && this.activeSlotIndex !== null && this.moveTimer <= thresholdSeconds;
+  }
 }

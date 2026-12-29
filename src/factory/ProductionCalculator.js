@@ -21,6 +21,11 @@ export class ProductionCalculator {
 
     const assemblerBlocked = assemblerIndex !== -1 && Boolean(slots[assemblerIndex].blocker);
     const presserBlocked = presserIndex !== -1 && Boolean(slots[presserIndex].blocker);
+    const conveyorObstructed =
+      assemblerIndex !== -1 &&
+      presserIndex !== -1 &&
+      assemblerIndex < presserIndex &&
+      slots.some((s, idx) => idx > assemblerIndex && idx < presserIndex && Boolean(s.blocker));
 
     const assemblerCfg = GAME_CONFIG.machines[MACHINE_TYPES.ASSEMBLER];
     const presserCfg = GAME_CONFIG.machines[MACHINE_TYPES.PRESSER];
@@ -28,6 +33,7 @@ export class ProductionCalculator {
     const isChained =
       !assemblerBlocked &&
       !presserBlocked &&
+      !conveyorObstructed &&
       assemblerIndex !== -1 &&
       presserIndex !== -1 &&
       assemblerIndex < presserIndex;
@@ -42,6 +48,8 @@ export class ProductionCalculator {
       arrangementLabel = "ASSEMBLER BLOCKED";
     } else if (presserBlocked) {
       arrangementLabel = "PRESSER BLOCKED";
+    } else if (conveyorObstructed) {
+      arrangementLabel = "CONVEYOR OBSTRUCTED";
     } else if (isChained) {
       if (gapSlots === 0) {
         efficiency = 1.15;

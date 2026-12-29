@@ -527,6 +527,10 @@ export class Scene {
     const hasSelection = selectedIdx !== null;
     const isDragging = Boolean(this.dragState?.isDragging);
 
+    const isWarning = this.blockerManager.isWarningActive();
+    const nextBlockedSlot = isWarning ? this.blockerManager.getNextSlotIndex() : null;
+    const warningTime = isWarning ? this.blockerManager.getTimeUntilMove() : null;
+
     for (let i = 0; i < layout.slots.length; i++) {
       const slotRect = layout.slots[i];
       const slotState = this.slotManager.slots[i];
@@ -539,6 +543,7 @@ export class Scene {
         isDragSource: isDragging && this.dragState.sourceSlotIndex === i,
         isDropTarget: isDragging && this.dragState.targetSlotIndex === i,
         draggedMachineType: isDragging ? this.dragState.machineType : null,
+        incomingBlockerIn: nextBlockedSlot === i ? warningTime : null,
       });
     }
 

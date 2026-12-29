@@ -29,6 +29,7 @@ export class MachineRenderer {
       isDragSource = false,
       isDropTarget = false,
       draggedMachineType = null,
+      incomingBlockerIn = null,
     } = uiState;
 
     const { x, y, w, h } = rect;
@@ -121,19 +122,34 @@ export class MachineRenderer {
       ctx.fillStyle = machineCfg?.color ?? "#38bdf8";
       ctx.fillText("SELECTED", x + w - 12, y + headerH / 2);
     } else if (!slotState.machineType) {
-      ctx.fillStyle = slotState.blocker ? "#f87171" : hasSelection || isDraggingAny ? "#38bdf8" : "#64748b";
+      ctx.fillStyle = slotState.blocker
+        ? "#f87171"
+        : incomingBlockerIn !== null
+          ? "#fbbf24"
+          : hasSelection || isDraggingAny
+            ? "#38bdf8"
+            : "#64748b";
       ctx.fillText(
-        slotState.blocker ? "HAZARD" : hasSelection || isDraggingAny ? "AVAILABLE" : "EMPTY",
+        slotState.blocker
+          ? "HAZARD"
+          : incomingBlockerIn !== null
+            ? `INCOMING ${incomingBlockerIn.toFixed(1)}s`
+            : hasSelection || isDraggingAny
+              ? "AVAILABLE"
+              : "EMPTY",
         x + w - 12,
         y + headerH / 2
       );
     } else {
-      const label = slotState.statusLabel || (slotState.active ? "RUN" : "IDLE");
+      const label =
+        incomingBlockerIn !== null
+          ? `MOVE! ${incomingBlockerIn.toFixed(1)}s`
+          : slotState.statusLabel || (slotState.active ? "RUN" : "IDLE");
       const statusColor =
-        label === "BLOCKED" || label === "STARVED"
-          ? "#f87171"
-          : label === "DRAINING"
-            ? "#fbbf24"
+        label.startsWith("MOVE!") || label === "DRAINING"
+          ? "#fbbf24"
+          : label === "BLOCKED" || label === "STARVED"
+            ? "#f87171"
             : slotState.active
               ? "#34d399"
               : "#94a3b8";
