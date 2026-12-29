@@ -1,4 +1,5 @@
 import { GAME_CONFIG, MACHINE_TYPES } from "../config/gameConfig.js";
+import { BlockerManager } from "../factory/BlockerManager.js";
 import { FactoryLayout } from "../factory/FactoryLayout.js";
 import { MachineRenderer } from "../factory/MachineRenderer.js";
 import { OrderManager } from "../factory/OrderManager.js";
@@ -46,8 +47,15 @@ export class Scene {
     this.timeRemaining = levelCfg.timeLimitSeconds;
 
     this.slotManager = new SlotManager();
+    this.blockerManager = new BlockerManager({
+      enabled: Boolean(levelCfg.hasMovingBlockers),
+      moveInterval: levelCfg.blockerMoveInterval ?? 7.0,
+    });
+    this.slotManager.syncBlockers(this.blockerManager);
+
     this.orderManager = new OrderManager(this.level, {
       noTimePressure: this.noTimePressure,
+      patienceMultiplier: levelCfg.orderPatienceMultiplier ?? 1.0,
     });
     this.trainingMilestones = {
       arranged: false,
@@ -263,6 +271,10 @@ export class Scene {
         this.gameState = GAME_CONFIG.states.GAME_OVER;
         return;
       }
+    }
+
+    if (this.blockerManager.update(dt)) {
+      this.slotManager.syncBlockers(this.blockerManager);
     }
 
     const prod = this.slotManager.production;
@@ -579,7 +591,11 @@ export class Scene {
     let msg;
     let color;
 
-    if (demanded === "component_module" && prod.isChained) {
+    if (this.slotsBlockedAny(prod)) {
+      const nextShift = Math.ceil(this.blockerManager.getTimeUntilMove());
+      msg = `Hazard Blocker Active (shifts in ${nextShift}s) — drag blocked machine to an open slot!`;
+      color = "#f87171";
+    } else if (demanded === "component_module" && prod.isChained) {
       msg = "Demand: Component Modules — swap Presser before Assembler to output Modules directly";
       color = "#fbbf24";
     } else if (demanded === "pressed_plate" && !prod.isChained) {
@@ -613,6 +629,10 @@ export class Scene {
     }
 
     ctx.restore();
+  }
+
+  slotsBlockedAny(prod) {
+    return prod.perSlot.some((p) => p.status === "BLOCKED" && this.slotManager.slots[p.slotIndex]?.machineType);
   }
 
   _drawConveyorTrack(ctx, conveyor) {

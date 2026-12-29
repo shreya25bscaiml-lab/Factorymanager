@@ -9,10 +9,12 @@ export class OrderManager {
    * @param {number} [level=1]
    * @param {object} [options]
    * @param {boolean} [options.noTimePressure=false]
+   * @param {number} [options.patienceMultiplier=1.0]
    */
   constructor(level = 1, options = {}) {
     this.level = level;
     this.noTimePressure = Boolean(options.noTimePressure);
+    this.patienceMultiplier = options.patienceMultiplier ?? 1.0;
     this.score = 0;
     this.ordersCompleted = 0;
     this.totalCompletedQuantity = 0;
@@ -215,6 +217,7 @@ export class OrderManager {
       progressionBonus +
       Math.floor(Math.random() * (tpl.maxQty - tpl.minQty + 1));
 
-    this._spawnOrder(tpl.itemId, qty, tpl.patienceSeconds, `Order #${this._nextOrderId}`);
+    const scaledPatience = Math.max(12, Math.round(tpl.patienceSeconds * this.patienceMultiplier));
+    this._spawnOrder(tpl.itemId, qty, scaledPatience, `Order #${this._nextOrderId}`);
   }
 }

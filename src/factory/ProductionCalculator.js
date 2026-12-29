@@ -19,17 +19,30 @@ export class ProductionCalculator {
     const assemblerIndex = slots.findIndex((s) => s.machineType === MACHINE_TYPES.ASSEMBLER);
     const presserIndex = slots.findIndex((s) => s.machineType === MACHINE_TYPES.PRESSER);
 
+    const assemblerBlocked = assemblerIndex !== -1 && Boolean(slots[assemblerIndex].blocker);
+    const presserBlocked = presserIndex !== -1 && Boolean(slots[presserIndex].blocker);
+
     const assemblerCfg = GAME_CONFIG.machines[MACHINE_TYPES.ASSEMBLER];
     const presserCfg = GAME_CONFIG.machines[MACHINE_TYPES.PRESSER];
 
     const isChained =
-      assemblerIndex !== -1 && presserIndex !== -1 && assemblerIndex < presserIndex;
+      !assemblerBlocked &&
+      !presserBlocked &&
+      assemblerIndex !== -1 &&
+      presserIndex !== -1 &&
+      assemblerIndex < presserIndex;
     const gapSlots = isChained ? presserIndex - assemblerIndex - 1 : 0;
 
     let efficiency = 1.0;
     let arrangementLabel = "INDEPENDENT";
 
-    if (isChained) {
+    if (assemblerBlocked && presserBlocked) {
+      arrangementLabel = "ALL MACHINES BLOCKED";
+    } else if (assemblerBlocked) {
+      arrangementLabel = "ASSEMBLER BLOCKED";
+    } else if (presserBlocked) {
+      arrangementLabel = "PRESSER BLOCKED";
+    } else if (isChained) {
       if (gapSlots === 0) {
         efficiency = 1.15;
         arrangementLabel = "DIRECT FEED (115%)";
@@ -49,19 +62,20 @@ export class ProductionCalculator {
     const presserBaseTime = presserCfg.baseCycleTime;
 
     const assemblerCycleTime =
-      assemblerIndex !== -1
+      assemblerIndex !== -1 && !assemblerBlocked
         ? assemblerBaseTime / (isChained ? efficiency : 1.0)
         : Infinity;
     const assemblerRatePerMin =
-      assemblerIndex !== -1 ? 60 / assemblerCycleTime : 0;
+      assemblerIndex !== -1 && !assemblerBlocked ? 60 / assemblerCycleTime : 0;
 
-    const presserCycleTime = isChained
-      ? presserBaseTime / efficiency
-      : Infinity;
-    const presserMaxRatePerMin = isChained ? 60 / presserCycleTime : 0;
-    const presserRatePerMin = isChained
-      ? Math.min(assemblerRatePerMin, presserMaxRatePerMin)
-      : 0;
+    const presserCycleTime =
+      isChained && !presserBlocked ? presserBaseTime / efficiency : Infinity;
+    const presserMaxRatePerMin =
+      isChained && !presserBlocked ? 60 / presserCycleTime : 0;
+    const presserRatePerMin =
+      isChained && !presserBlocked
+        ? Math.min(assemblerRatePerMin, presserMaxRatePerMin)
+        : 0;
 
     const componentModulesPerMin = isChained
       ? Math.max(0, assemblerRatePerMin - presserRatePerMin)
@@ -78,7 +92,18 @@ export class ProductionCalculator {
         return {
           slotIndex: idx,
           active: false,
-          status: "EMPTY",
+          status: slot.blocker ? "BLOCKED" : "EMPTY",
+          cycleTime: 0,
+          ratePerMin: 0,
+          efficiency: 0,
+        };
+      }
+
+      if (slot.blocker) {
+        return {
+          slotIndex: idx,
+          active: false,
+          status: "BLOCKED",
           cycleTime: 0,
           ratePerMin: 0,
           efficiency: 0,

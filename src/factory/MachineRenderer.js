@@ -121,12 +121,16 @@ export class MachineRenderer {
       ctx.fillStyle = machineCfg?.color ?? "#38bdf8";
       ctx.fillText("SELECTED", x + w - 12, y + headerH / 2);
     } else if (!slotState.machineType) {
-      ctx.fillStyle = hasSelection || isDraggingAny ? "#38bdf8" : "#64748b";
-      ctx.fillText(hasSelection || isDraggingAny ? "AVAILABLE" : "EMPTY", x + w - 12, y + headerH / 2);
+      ctx.fillStyle = slotState.blocker ? "#f87171" : hasSelection || isDraggingAny ? "#38bdf8" : "#64748b";
+      ctx.fillText(
+        slotState.blocker ? "HAZARD" : hasSelection || isDraggingAny ? "AVAILABLE" : "EMPTY",
+        x + w - 12,
+        y + headerH / 2
+      );
     } else {
       const label = slotState.statusLabel || (slotState.active ? "RUN" : "IDLE");
       const statusColor =
-        label === "STARVED"
+        label === "BLOCKED" || label === "STARVED"
           ? "#f87171"
           : label === "DRAINING"
             ? "#fbbf24"
@@ -222,6 +226,31 @@ export class MachineRenderer {
     ctx.fillStyle = slotState.ratePerMin > 0 ? "#38bdf8" : "#64748b";
     ctx.fillText(`${(slotState.ratePerMin ?? 0).toFixed(1)}/m`, barX + barW, pipY);
 
+    if (slotState.blocker) {
+      MachineRenderer._drawBlockerBanner(ctx, x, y + headerH, w, h - headerH);
+    }
+
+    ctx.restore();
+  }
+
+  static _drawBlockerBanner(ctx, x, y, w, h) {
+    ctx.save();
+    ctx.fillStyle = "rgba(248, 113, 113, 0.14)";
+    ctx.fillRect(x + 2, y, w - 4, h - 2);
+
+    const bannerH = 22;
+    const bannerY = y + h / 2 - bannerH / 2;
+    ctx.fillStyle = "rgba(127, 29, 29, 0.92)";
+    ctx.fillRect(x + 6, bannerY, w - 12, bannerH);
+    ctx.strokeStyle = "#f87171";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 6, bannerY, w - 12, bannerH);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fecaca";
+    ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText("HAZARD • MOVE MACHINE", x + w / 2, bannerY + bannerH / 2);
     ctx.restore();
   }
 

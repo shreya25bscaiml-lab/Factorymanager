@@ -86,7 +86,7 @@ export class SlotManager {
     const toSlot = this.slots[toIndex];
     if (!fromSlot || !toSlot || !fromSlot.machineType) return false;
 
-    const fields = ["machineType", "active", "progress", "inputCount", "outputCount", "blocker"];
+    const fields = ["machineType", "active", "progress", "inputCount", "outputCount"];
     for (const key of fields) {
       const tmp = fromSlot[key];
       fromSlot[key] = toSlot[key];
@@ -95,6 +95,17 @@ export class SlotManager {
 
     this.recalculateProduction(true);
     return true;
+  }
+
+  /**
+   * Synchronizes slot blocker flags from a BlockerManager and recalculates production.
+   * @param {import("./BlockerManager.js").BlockerManager} blockerManager
+   */
+  syncBlockers(blockerManager) {
+    for (let i = 0; i < this.slots.length; i++) {
+      this.slots[i].blocker = blockerManager.getBlockerAt(i);
+    }
+    this.recalculateProduction(false);
   }
 
   /**
