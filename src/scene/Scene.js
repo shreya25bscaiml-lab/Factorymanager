@@ -56,6 +56,7 @@ export class Scene {
     this.dragState = null;
     this._replayButtonRect = null;
     this._nextButtonRect = null;
+    this.levelSummary = null;
   }
 
   /**
@@ -141,7 +142,10 @@ export class Scene {
   onPointerUp(x, y) {
     this.setPointer(x, y, true);
 
-    if (this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE) {
+    if (
+      this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE ||
+      this.gameState === GAME_CONFIG.states.GAME_OVER
+    ) {
       if (this._nextButtonRect && this._isPointInRect(x, y, this._nextButtonRect)) {
         this._loadLevel(this._levelIndex + 1);
       } else if (this._replayButtonRect && this._isPointInRect(x, y, this._replayButtonRect)) {
@@ -184,7 +188,10 @@ export class Scene {
       return "default";
     }
 
-    if (this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE) {
+    if (
+      this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE ||
+      this.gameState === GAME_CONFIG.states.GAME_OVER
+    ) {
       if (
         (this._replayButtonRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._replayButtonRect)) ||
         (this._nextButtonRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._nextButtonRect))
@@ -252,6 +259,10 @@ export class Scene {
 
     if (!this.noTimePressure && this.timeRemaining !== null) {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+      if (this.timeRemaining <= 0) {
+        this.gameState = GAME_CONFIG.states.GAME_OVER;
+        return;
+      }
     }
 
     const prod = this.slotManager.production;
@@ -315,8 +326,40 @@ export class Scene {
     }
 
     if (this.orderManager.ordersCompleted >= this.targetOrders) {
-      this.gameState = GAME_CONFIG.states.LEVEL_COMPLETE;
+      this._completeLevel();
     }
+  }
+
+  _completeLevel() {
+    const orderScore = this.orderManager.score;
+    const arrangementBonus = this.isTraining && this.trainingMilestones.arranged ? 200 : 0;
+    const optimizationBonus = this.isTraining && this.trainingMilestones.optimized ? 300 : 0;
+    const timeBonus =
+      !this.noTimePressure && this.timeRemaining > 0
+        ? Math.round(this.timeRemaining * 5)
+        : 0;
+    const finalScore = orderScore + arrangementBonus + optimizationBonus + timeBonus;
+
+    let grade = "B";
+    if (this.isTraining) {
+      if (this.trainingMilestones.arranged && this.trainingMilestones.optimized) {
+        grade = "S";
+      } else if (this.trainingMilestones.arranged || this.trainingMilestones.optimized) {
+        grade = "A";
+      }
+    } else {
+      grade = timeBonus > 200 ? "S" : "A";
+    }
+
+    this.levelSummary = {
+      orderScore,
+      arrangementBonus,
+      optimizationBonus,
+      timeBonus,
+      finalScore,
+      grade,
+    };
+    this.gameState = GAME_CONFIG.states.LEVEL_COMPLETE;
   }
 
   /**
@@ -339,8 +382,11 @@ export class Scene {
     this._drawProductionArea(ctx, this.layout);
     OrderPanelRenderer.drawPanel(ctx, this.layout.orderPanel, this.orderManager);
 
-    if (this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE) {
-      this._drawLevelCompleteOverlay(ctx);
+    if (
+      this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE ||
+      this.gameState === GAME_CONFIG.states.GAME_OVER
+    ) {
+      this._drawEndStateOverlay(ctx);
     }
   }
 
@@ -594,54 +640,87 @@ export class Scene {
     ctx.restore();
   }
 
-  _drawLevelCompleteOverlay(ctx) {
+  _drawEndStateOverlay(ctx) {
+    const isComplete = this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE;
+    const summary = this.levelSummary ?? {
+      orderScore: this.orderManager.score,
+      arrangementBonus: 0,
+      optimizationBonus: 0,
+      timeBonus: 0,
+      finalScore: this.orderManager.score,
+      grade: "B",
+    };
+
     ctx.save();
-    ctx.fillStyle = "rgba(11, 15, 23, 0.78)";
+    ctx.fillStyle = "rgba(11, 15, 23, 0.8)";
     ctx.fillRect(0, 0, this.width, this.height);
 
-    const cardW = Math.min(420, this.width - 40);
-    const cardH = 240;
+    const cardW = Math.min(440, this.width - 40);
+    const cardH = isComplete ? 290 : 220;
     const cx = this.width / 2;
     const cy = this.height / 2;
     const x = cx - cardW / 2;
     const y = cy - cardH / 2;
 
+    const accent = isComplete ? "#34d399" : "#f87171";
+
     this._roundRect(ctx, x, y, cardW, cardH, 16);
     ctx.fillStyle = "#101726";
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = "#34d399";
+    ctx.strokeStyle = accent;
     ctx.stroke();
 
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ctx.fillStyle = "#34d399";
+    ctx.fillStyle = accent;
     ctx.font = "700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-    ctx.fillText("TRAINING COMPLETE", cx, y + 24);
+    ctx.fillText(
+      isComplete
+        ? `${this.isTraining ? "TRAINING COMPLETE" : "SHIFT COMPLETE"}  •  GRADE ${summary.grade}`
+        : "SHIFT TIME EXPIRED",
+      cx,
+      y + 22
+    );
 
     ctx.fillStyle = "#f8fafc";
     ctx.font = "700 22px system-ui, -apple-system, sans-serif";
-    ctx.fillText(this.levelName, cx, y + 48);
+    ctx.fillText(this.levelName, cx, y + 44);
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-    ctx.fillText(
-      `SCORE: ${this.orderManager.score}   •   ORDERS: ${this.orderManager.ordersCompleted}/${this.targetOrders}`,
-      cx,
-      y + 98
-    );
-    ctx.fillText(
-      `CREDITS: $${this.credits}   •   ITEMS: ${this.orderManager.totalCompletedQuantity}`,
-      cx,
-      y + 124
-    );
+    if (isComplete) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      ctx.fillText(`FINAL SCORE: ${summary.finalScore}`, cx, y + 84);
 
-    const hasNextLevel = this._levelIndex + 1 < GAME_CONFIG.levels.length;
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      ctx.fillText(
+        `Orders: ${summary.orderScore}  •  Arrange: +${summary.arrangementBonus}  •  Optimize: +${summary.optimizationBonus}`,
+        cx,
+        y + 118
+      );
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(
+        `Completed: ${this.orderManager.ordersCompleted}/${this.targetOrders} Orders  •  Credits: $${this.credits}`,
+        cx,
+        y + 142
+      );
+    } else {
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      ctx.fillText(
+        `SCORE: ${this.orderManager.score}  •  ORDERS: ${this.orderManager.ordersCompleted}/${this.targetOrders}`,
+        cx,
+        y + 94
+      );
+    }
+
+    const hasNextLevel = isComplete && this._levelIndex + 1 < GAME_CONFIG.levels.length;
     const btnH = 40;
     const btnY = y + cardH - 60;
 
     if (hasNextLevel) {
-      const btnW = 155;
+      const btnW = 160;
       const gap = 14;
       const replayX = cx - btnW - gap / 2;
       const nextX = cx + gap / 2;
@@ -667,7 +746,7 @@ export class Scene {
 
       ctx.fillStyle = "#062e24";
       ctx.font = "700 13px system-ui, -apple-system, sans-serif";
-      ctx.fillText("Next Level →", nextX + btnW / 2, btnY + btnH / 2);
+      ctx.fillText("Start Level 2 →", nextX + btnW / 2, btnY + btnH / 2);
     } else {
       const btnW = 180;
       const btnX = cx - btnW / 2;
@@ -675,13 +754,13 @@ export class Scene {
       this._nextButtonRect = null;
 
       this._roundRect(ctx, btnX, btnY, btnW, btnH, 10);
-      ctx.fillStyle = "#34d399";
+      ctx.fillStyle = accent;
       ctx.fill();
 
       ctx.fillStyle = "#062e24";
       ctx.textBaseline = "middle";
       ctx.font = "700 14px system-ui, -apple-system, sans-serif";
-      ctx.fillText("Replay Training", cx, btnY + btnH / 2);
+      ctx.fillText(isComplete ? "Replay Level" : "Retry Level", cx, btnY + btnH / 2);
     }
 
     ctx.restore();
