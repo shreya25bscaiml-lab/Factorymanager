@@ -1,3 +1,5 @@
+import { GAME_CONFIG } from "../config/gameConfig.js";
+
 /**
  * Sample responsive scene demonstrating smooth fixed-step animation
  * and crisp HiDPI rendering across any screen size.
@@ -84,7 +86,7 @@ export class Scene {
    */
   render(ctx, _alpha, fps) {
     // Background
-    ctx.fillStyle = "#0b0f17";
+    ctx.fillStyle = GAME_CONFIG.canvas.backgroundColor;
     ctx.fillRect(0, 0, this.width, this.height);
 
     this._drawGrid(ctx);

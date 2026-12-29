@@ -1,6 +1,7 @@
 import { CanvasManager } from "./core/CanvasManager.js";
 import { AnimationLoop } from "./core/AnimationLoop.js";
 import { Scene } from "./scene/Scene.js";
+import { GAME_CONFIG } from "./config/gameConfig.js";
 
 function bootstrap() {
   const canvas = document.getElementById("app-canvas");
@@ -10,7 +11,7 @@ function bootstrap() {
 
   const scene = new Scene();
   const canvasManager = new CanvasManager(canvas, {
-    maxDpr: 2,
+    maxDpr: GAME_CONFIG.canvas.maxDpr,
     onResize: (viewport) => scene.resize(viewport),
   });
 
