@@ -1,14 +1,15 @@
 import { GAME_CONFIG, MACHINE_TYPES } from "../config/gameConfig.js";
 
 /**
- * Renders the 4 machine slots and distinct procedural machine visuals.
+ * Renders the 4 machine slots and distinct procedural visuals for
+ * the Assembler and Presser machines.
  */
 export class MachineRenderer {
   /**
    * Draws a single machine slot card with its status, machine visual,
    * progress bar, and input/output buffer indicators.
    */
-  static drawSlot(ctx, rect, slotState, elapsed, isHovered) {
+  static drawSlot(ctx, rect, slotState, elapsed, isHovered, isSelected = false, hasSelection = false) {
     const { x, y, w, h } = rect;
     const machineCfg = slotState.machineType
       ? GAME_CONFIG.machines[slotState.machineType]
@@ -19,18 +20,24 @@ export class MachineRenderer {
     // Card surface
     const radius = 12;
     MachineRenderer._roundRect(ctx, x, y, w, h, radius);
-    ctx.fillStyle = slotState.unlocked
-      ? isHovered
-        ? "#182235"
-        : "#131b2b"
-      : "#0e1420";
+    if (!slotState.unlocked) {
+      ctx.fillStyle = "#0e1420";
+    } else if (isSelected) {
+      ctx.fillStyle = "#1b2840";
+    } else if (isHovered) {
+      ctx.fillStyle = "#182235";
+    } else {
+      ctx.fillStyle = slotState.machineType ? "#131b2b" : "#0f1624";
+    }
     ctx.fill();
 
     // Border with clear state hierarchy
-    ctx.lineWidth = isHovered ? 2 : 1.25;
-    if (!slotState.unlocked) {
+    ctx.lineWidth = isSelected ? 2.5 : isHovered ? 2 : 1.25;
+    if (!slotState.unlocked || (!slotState.machineType && !isHovered && !hasSelection)) {
       ctx.setLineDash([5, 5]);
       ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    } else if (isSelected) {
+      ctx.strokeStyle = machineCfg?.color ?? "#38bdf8";
     } else if (slotState.blocker) {
       ctx.strokeStyle = GAME_CONFIG.blockers.types[slotState.blocker]?.color ?? "#f87171";
     } else if (isHovered) {
@@ -58,6 +65,12 @@ export class MachineRenderer {
     if (!slotState.unlocked) {
       ctx.fillStyle = "#64748b";
       ctx.fillText("LOCKED", x + w - 12, y + headerH / 2);
+    } else if (isSelected) {
+      ctx.fillStyle = machineCfg?.color ?? "#38bdf8";
+      ctx.fillText("SELECTED", x + w - 12, y + headerH / 2);
+    } else if (!slotState.machineType) {
+      ctx.fillStyle = hasSelection ? "#38bdf8" : "#64748b";
+      ctx.fillText(hasSelection ? "PLACE HERE" : "EMPTY", x + w - 12, y + headerH / 2);
     } else {
       const statusColor = slotState.active ? "#34d399" : "#94a3b8";
       ctx.fillStyle = statusColor;
@@ -66,6 +79,12 @@ export class MachineRenderer {
 
     if (!slotState.unlocked) {
       MachineRenderer._drawLockedBody(ctx, x, y + headerH, w, h - headerH, slotState.unlockCost);
+      ctx.restore();
+      return;
+    }
+
+    if (!slotState.machineType) {
+      MachineRenderer._drawEmptyBody(ctx, x, y + headerH, w, h - headerH, hasSelection);
       ctx.restore();
       return;
     }
@@ -91,13 +110,13 @@ export class MachineRenderer {
       );
     }
 
-    // Machine Name & Level
+    // Machine Name
     const infoY = y + h - footerH + 6;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.fillStyle = "#f1f5f9";
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
-    ctx.fillText(machineCfg ? machineCfg.name : "Empty Slot", cx, infoY);
+    ctx.fillText(machineCfg.name, cx, infoY);
 
     // Progress Bar
     const barPad = 14;
@@ -131,11 +150,40 @@ export class MachineRenderer {
     ctx.restore();
   }
 
+  static _drawEmptyBody(ctx, x, y, w, h, hasSelection) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+
+    ctx.save();
+    ctx.strokeStyle = hasSelection ? "rgba(56, 189, 248, 0.5)" : "rgba(148, 163, 184, 0.2)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    MachineRenderer._roundRect(ctx, cx - 34, cy - 28, 68, 44, 8);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Plus / target mark
+    ctx.strokeStyle = hasSelection ? "#38bdf8" : "#475569";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 8, cy - 6);
+    ctx.lineTo(cx + 8, cy - 6);
+    ctx.moveTo(cx, cy - 14);
+    ctx.lineTo(cx, cy + 2);
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = hasSelection ? "#7dd3fc" : "#64748b";
+    ctx.font = "11px system-ui, -apple-system, sans-serif";
+    ctx.fillText(hasSelection ? "Click to move here" : "Available Slot", cx, cy + 26);
+    ctx.restore();
+  }
+
   static _drawLockedBody(ctx, x, y, w, h, unlockCost) {
     const cx = x + w / 2;
     const cy = y + h / 2 - 10;
 
-    // Padlock icon
     ctx.strokeStyle = "#475569";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -174,61 +222,52 @@ export class MachineRenderer {
 
     const spin = active ? elapsed * 2.4 : 0;
 
-    if (type === MACHINE_TYPES.EXTRACTOR) {
-      // Drill / Hopper
-      const bob = active ? Math.sin(elapsed * 6) * 2.5 : 0;
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.moveTo(-18, -16);
-      ctx.lineTo(18, -16);
-      ctx.lineTo(8, 2 + bob);
-      ctx.lineTo(-8, 2 + bob);
-      ctx.closePath();
-      ctx.fill();
+    if (type === MACHINE_TYPES.ASSEMBLER) {
+      // Distinct Assembler: Dual interlocking gears + robotic assembly arms
+      MachineRenderer._drawGear(ctx, -13, 2, 13, 6, spin, accent);
+      MachineRenderer._drawGear(ctx, 13, 2, 10, 5, -spin * 1.2 + 0.3, "#e2e8f0");
 
-      ctx.fillStyle = "#e2e8f0";
+      // Overhead robotic gantry arms
+      const armSwing = active ? Math.sin(elapsed * 4) * 3 : 0;
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(-6, 2 + bob);
-      ctx.lineTo(6, 2 + bob);
-      ctx.lineTo(0, 18 + bob);
-      ctx.closePath();
-      ctx.fill();
-    } else if (type === MACHINE_TYPES.PROCESSOR) {
-      // Glowing Refinery Core + Vents
-      const glow = active ? 0.55 + 0.35 * Math.sin(elapsed * 4) : 0.3;
-      ctx.fillStyle = accent;
-      ctx.globalAlpha = glow;
-      ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.moveTo(-22, -22);
+      ctx.lineTo(-10 + armSwing, -11);
+      ctx.moveTo(22, -22);
+      ctx.lineTo(10 - armSwing, -11);
       ctx.stroke();
 
-      ctx.fillStyle = "#e2e8f0";
-      ctx.fillRect(-26, -12, 6, 24);
-      ctx.fillRect(20, -12, 6, 24);
-    } else if (type === MACHINE_TYPES.ASSEMBLER) {
-      // Dual Interlocking Gears
-      MachineRenderer._drawGear(ctx, -12, 0, 13, 6, spin, accent);
-      MachineRenderer._drawGear(ctx, 13, 0, 10, 5, -spin * 1.2 + 0.3, "#e2e8f0");
-    } else if (type === MACHINE_TYPES.PACKAGER) {
-      // Crate + Press Stamp
-      const press = active ? Math.abs(Math.sin(elapsed * 3.2)) * 8 : 0;
+      // Weld spark at center
+      if (active && Math.sin(elapsed * 12) > 0.2) {
+        ctx.fillStyle = "#6ee7b7";
+        ctx.beginPath();
+        ctx.arc(0, -10, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === MACHINE_TYPES.PRESSER) {
+      // Distinct Presser: Heavy hydraulic frame + reciprocating ram + anvil die
+      const press = active ? Math.pow(0.5 + 0.5 * Math.sin(elapsed * 3.2), 2) * 12 : 0;
+
+      // Side hydraulic pillars
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(-26, -20, 5, 40);
+      ctx.fillRect(21, -20, 5, 40);
+
+      // Lower anvil & workpiece
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(-20, 12, 40, 8);
       ctx.fillStyle = accent;
-      ctx.fillRect(-14, 0, 28, 18);
+      ctx.fillRect(-12, 6, 24, 6);
+
+      // Hydraulic piston rod & heavy press head
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(-4, -22, 8, 12 + press);
+      ctx.fillStyle = accent;
+      ctx.fillRect(-18, -10 + press, 36, 9);
       ctx.strokeStyle = "#0f172a";
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(-14, 0, 28, 18);
-
-      // Stamp head
-      ctx.fillStyle = "#e2e8f0";
-      ctx.fillRect(-18, -18 + press, 36, 7);
-      ctx.fillRect(-3, -24, 6, 6 + press);
+      ctx.strokeRect(-18, -10 + press, 36, 9);
     }
 
     // Status LED
