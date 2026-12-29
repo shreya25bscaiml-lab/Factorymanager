@@ -25,8 +25,10 @@ export class OrderManager {
     this.orders = [];
     this.completionEffects = [];
 
-    // Start with Wave 1 so players experience progressively changing demands
-    this._spawnNextOrder();
+    const initialCount = this.noTimePressure ? 1 : 2;
+    for (let i = 0; i < initialCount; i++) {
+      this._spawnNextOrder();
+    }
   }
 
   /**
