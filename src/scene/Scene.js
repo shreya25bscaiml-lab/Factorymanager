@@ -44,6 +44,7 @@ export class Scene {
     this.revenue = 0;
     this.targetRevenue = levelCfg.targetRevenue;
     this.targetOrders = levelCfg.targetOrders;
+    this.timeLimitSeconds = levelCfg.timeLimitSeconds;
     this.timeRemaining = levelCfg.timeLimitSeconds;
 
     this.slotManager = new SlotManager();
@@ -475,8 +476,23 @@ export class Scene {
       const secs = Math.floor(this.timeRemaining % 60)
         .toString()
         .padStart(2, "0");
-      ctx.fillStyle = "#e2e8f0";
+      const isCritical = this.timeRemaining <= 15;
+      const isLow = this.timeRemaining <= 30;
+      const pulse = isCritical ? 0.65 + 0.35 * Math.sin(this.elapsed * 8) : 1;
+
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = isCritical ? "#f87171" : isLow ? "#fbbf24" : "#e2e8f0";
       ctx.fillText(`TIME ${mins}:${secs}`, x + w - pad - 68, cy);
+      ctx.restore();
+
+      // Countdown progress bar along bottom edge of HUD
+      if (this.timeLimitSeconds > 0) {
+        const ratio = Math.max(0, Math.min(1, this.timeRemaining / this.timeLimitSeconds));
+        const barW = Math.max(0, (w - 24) * ratio);
+        ctx.fillStyle = isCritical ? "#f87171" : isLow ? "#fbbf24" : "#38bdf8";
+        ctx.fillRect(x + 12, y + h - 4, barW, 2.5);
+      }
     }
 
     ctx.restore();

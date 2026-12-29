@@ -126,13 +126,20 @@ export class OrderManager {
       if (!this.noTimePressure) {
         order.remaining -= dt;
         if (order.remaining <= 0) {
+          this.score = Math.max(0, this.score - GAME_CONFIG.orders.expiryPenalty);
           this.orders.splice(i, 1);
           this._spawnNextOrder();
         }
       }
     }
 
-    while (this.orders.length < (this.noTimePressure ? 1 : Math.min(2, GAME_CONFIG.orders.maxActiveOrders))) {
+    const desiredConcurrent = this.noTimePressure
+      ? 1
+      : Math.min(
+          GAME_CONFIG.orders.maxActiveOrders,
+          this.ordersCompleted >= 3 ? 3 : 2
+        );
+    while (this.orders.length < desiredConcurrent) {
       this._spawnNextOrder();
     }
 
@@ -210,14 +217,21 @@ export class OrderManager {
     );
     const pool = templates.length > 0 ? templates : GAME_CONFIG.orders.templates;
     const tpl = pool[Math.floor(Math.random() * pool.length)];
-    // Progressively scale order quantities as more orders are completed
-    const progressionBonus = Math.min(2, Math.floor(this.ordersCompleted / 3));
+
+    // Progressively demand larger quantities and tighter deadlines in timed levels
+    const tier = Math.floor(this.ordersCompleted / 2);
+    const progressionBonus = Math.min(3, tier);
     const qty =
       tpl.minQty +
       progressionBonus +
       Math.floor(Math.random() * (tpl.maxQty - tpl.minQty + 1));
 
-    const scaledPatience = Math.max(12, Math.round(tpl.patienceSeconds * this.patienceMultiplier));
-    this._spawnOrder(tpl.itemId, qty, scaledPatience, `Order #${this._nextOrderId}`);
+    const dynamicTightening = Math.max(0.75, 1 - tier * 0.08);
+    const scaledPatience = Math.max(
+      12,
+      Math.round(tpl.patienceSeconds * this.patienceMultiplier * dynamicTightening)
+    );
+    const waveTag = tier > 0 ? `Tier ${tier + 1} • Rush` : `Order #${this._nextOrderId}`;
+    this._spawnOrder(tpl.itemId, qty, scaledPatience, waveTag);
   }
 }
