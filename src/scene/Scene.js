@@ -156,7 +156,12 @@ export class Scene {
       this.gameState === GAME_CONFIG.states.GAME_OVER
     ) {
       if (this._nextButtonRect && this._isPointInRect(x, y, this._nextButtonRect)) {
-        this._loadLevel(this._levelIndex + 1);
+        const targetIndex =
+          this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE &&
+          this._levelIndex + 1 < GAME_CONFIG.levels.length
+            ? this._levelIndex + 1
+            : 0;
+        this._loadLevel(targetIndex);
       } else if (this._replayButtonRect && this._isPointInRect(x, y, this._replayButtonRect)) {
         this._loadLevel(this._levelIndex);
       }
@@ -269,7 +274,7 @@ export class Scene {
     if (!this.noTimePressure && this.timeRemaining !== null) {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
       if (this.timeRemaining <= 0) {
-        this.gameState = GAME_CONFIG.states.GAME_OVER;
+        this._failLevel("Shift timer expired before completing all orders.");
         return;
       }
     }
@@ -369,10 +374,28 @@ export class Scene {
       arrangementBonus,
       optimizationBonus,
       timeBonus,
+      timeLeft: this.timeRemaining !== null ? Math.ceil(this.timeRemaining) : null,
       finalScore,
       grade,
+      reason: this.isTraining
+        ? "Completed all training waves and production objectives."
+        : `Completed all ${this.targetOrders} hazard-shift orders in time!`,
     };
     this.gameState = GAME_CONFIG.states.LEVEL_COMPLETE;
+  }
+
+  _failLevel(reason) {
+    this.levelSummary = {
+      orderScore: this.orderManager.score,
+      arrangementBonus: 0,
+      optimizationBonus: 0,
+      timeBonus: 0,
+      timeLeft: 0,
+      finalScore: this.orderManager.score,
+      grade: "F",
+      reason,
+    };
+    this.gameState = GAME_CONFIG.states.GAME_OVER;
   }
 
   /**
@@ -697,16 +720,18 @@ export class Scene {
       arrangementBonus: 0,
       optimizationBonus: 0,
       timeBonus: 0,
+      timeLeft: this.timeRemaining,
       finalScore: this.orderManager.score,
-      grade: "B",
+      grade: isComplete ? "B" : "F",
+      reason: "",
     };
 
     ctx.save();
-    ctx.fillStyle = "rgba(11, 15, 23, 0.8)";
+    ctx.fillStyle = "rgba(11, 15, 23, 0.82)";
     ctx.fillRect(0, 0, this.width, this.height);
 
-    const cardW = Math.min(440, this.width - 40);
-    const cardH = isComplete ? 290 : 220;
+    const cardW = Math.min(460, this.width - 36);
+    const cardH = 300;
     const cx = this.width / 2;
     const cy = this.height / 2;
     const x = cx - cardW / 2;
@@ -725,93 +750,81 @@ export class Scene {
     ctx.textBaseline = "top";
     ctx.fillStyle = accent;
     ctx.font = "700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-    ctx.fillText(
-      isComplete
-        ? `${this.isTraining ? "TRAINING COMPLETE" : "SHIFT COMPLETE"}  •  GRADE ${summary.grade}`
-        : "SHIFT TIME EXPIRED",
-      cx,
-      y + 22
-    );
+    const hasNextLevel = this._levelIndex + 1 < GAME_CONFIG.levels.length;
+    const headerBadge = isComplete
+      ? `${this.isTraining ? "TRAINING COMPLETE" : hasNextLevel ? "SHIFT COMPLETE" : "FACTORY VICTORY"}  •  GRADE ${summary.grade}`
+      : "SHIFT FAILED  •  TIME EXPIRED";
+    ctx.fillText(headerBadge, cx, y + 22);
 
     ctx.fillStyle = "#f8fafc";
     ctx.font = "700 22px system-ui, -apple-system, sans-serif";
     ctx.fillText(this.levelName, cx, y + 44);
 
-    if (isComplete) {
-      ctx.fillStyle = "#fbbf24";
-      ctx.font = "700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-      ctx.fillText(`FINAL SCORE: ${summary.finalScore}`, cx, y + 84);
+    ctx.fillStyle = isComplete ? "#fbbf24" : "#cbd5e1";
+    ctx.font = "700 20px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText(`FINAL SCORE: ${summary.finalScore}`, cx, y + 84);
 
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    if (isComplete) {
+      const breakdown = this.isTraining
+        ? `Orders: ${summary.orderScore}  •  Arrange: +${summary.arrangementBonus}  •  Optimize: +${summary.optimizationBonus}`
+        : `Orders: ${summary.orderScore}  •  Time Bonus: +${summary.timeBonus} (${summary.timeLeft}s left)`;
+      ctx.fillText(breakdown, cx, y + 118);
+    } else {
+      ctx.fillStyle = "#fca5a5";
       ctx.fillText(
-        `Orders: ${summary.orderScore}  •  Arrange: +${summary.arrangementBonus}  •  Optimize: +${summary.optimizationBonus}`,
+        `Completed ${this.orderManager.ordersCompleted}/${this.targetOrders} orders before time ran out`,
         cx,
         y + 118
       );
-      ctx.fillStyle = "#94a3b8";
-      ctx.fillText(
-        `Completed: ${this.orderManager.ordersCompleted}/${this.targetOrders} Orders  •  Credits: $${this.credits}`,
-        cx,
-        y + 142
-      );
-    } else {
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-      ctx.fillText(
-        `SCORE: ${this.orderManager.score}  •  ORDERS: ${this.orderManager.ordersCompleted}/${this.targetOrders}`,
-        cx,
-        y + 94
-      );
     }
 
-    const hasNextLevel = isComplete && this._levelIndex + 1 < GAME_CONFIG.levels.length;
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText(
+      `Orders: ${this.orderManager.ordersCompleted}/${this.targetOrders}  •  Items: ${this.orderManager.totalCompletedQuantity}  •  Credits: $${this.credits}`,
+      cx,
+      y + 142
+    );
+
+    ctx.fillStyle = isComplete ? "#6ee7b7" : "#fbbf24";
+    ctx.font = "12px system-ui, -apple-system, sans-serif";
+    const feedback = isComplete
+      ? summary.reason
+      : "Tip: Dodge moving hazards early and keep Assembler → Presser adjacent!";
+    ctx.fillText(feedback, cx, y + 174);
+
+    const btnW = 165;
+    const gap = 14;
     const btnH = 40;
     const btnY = y + cardH - 60;
+    const leftX = cx - btnW - gap / 2;
+    const rightX = cx + gap / 2;
 
-    if (hasNextLevel) {
-      const btnW = 160;
-      const gap = 14;
-      const replayX = cx - btnW - gap / 2;
-      const nextX = cx + gap / 2;
+    this._replayButtonRect = { x: leftX, y: btnY, w: btnW, h: btnH };
+    this._nextButtonRect = { x: rightX, y: btnY, w: btnW, h: btnH };
 
-      this._replayButtonRect = { x: replayX, y: btnY, w: btnW, h: btnH };
-      this._nextButtonRect = { x: nextX, y: btnY, w: btnW, h: btnH };
+    this._roundRect(ctx, leftX, btnY, btnW, btnH, 10);
+    ctx.fillStyle = "#1e293b";
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = "#475569";
+    ctx.stroke();
 
-      this._roundRect(ctx, replayX, btnY, btnW, btnH, 10);
-      ctx.fillStyle = "#1e293b";
-      ctx.fill();
-      ctx.lineWidth = 1.25;
-      ctx.strokeStyle = "#475569";
-      ctx.stroke();
+    ctx.fillStyle = "#e2e8f0";
+    ctx.textBaseline = "middle";
+    ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+    ctx.fillText(isComplete ? "Replay Level" : "Retry Level", leftX + btnW / 2, btnY + btnH / 2);
 
-      ctx.fillStyle = "#e2e8f0";
-      ctx.textBaseline = "middle";
-      ctx.font = "600 13px system-ui, -apple-system, sans-serif";
-      ctx.fillText("Replay Level", replayX + btnW / 2, btnY + btnH / 2);
+    this._roundRect(ctx, rightX, btnY, btnW, btnH, 10);
+    ctx.fillStyle = isComplete ? "#34d399" : "#38bdf8";
+    ctx.fill();
 
-      this._roundRect(ctx, nextX, btnY, btnW, btnH, 10);
-      ctx.fillStyle = "#34d399";
-      ctx.fill();
-
-      ctx.fillStyle = "#062e24";
-      ctx.font = "700 13px system-ui, -apple-system, sans-serif";
-      ctx.fillText("Start Level 2 →", nextX + btnW / 2, btnY + btnH / 2);
-    } else {
-      const btnW = 180;
-      const btnX = cx - btnW / 2;
-      this._replayButtonRect = { x: btnX, y: btnY, w: btnW, h: btnH };
-      this._nextButtonRect = null;
-
-      this._roundRect(ctx, btnX, btnY, btnW, btnH, 10);
-      ctx.fillStyle = accent;
-      ctx.fill();
-
-      ctx.fillStyle = "#062e24";
-      ctx.textBaseline = "middle";
-      ctx.font = "700 14px system-ui, -apple-system, sans-serif";
-      ctx.fillText(isComplete ? "Replay Level" : "Retry Level", cx, btnY + btnH / 2);
-    }
+    ctx.fillStyle = "#062e24";
+    ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+    const nextLabel =
+      isComplete && hasNextLevel ? "Start Level 2 →" : "Back to Level 1";
+    ctx.fillText(nextLabel, rightX + btnW / 2, btnY + btnH / 2);
 
     ctx.restore();
   }
