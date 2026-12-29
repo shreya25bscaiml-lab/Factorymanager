@@ -25,8 +25,7 @@ export class AnimationLoop {
     this.isRunning = false;
     this.elapsed = 0;
     this.fps = 60;
-
-    this._rafId = null;
+    EventListener.this._rafId = null;
     this._lastTimestamp = 0;
     this._accumulator = 0;
     this._fpsAccumulator = 0;
