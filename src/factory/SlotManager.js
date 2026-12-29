@@ -26,11 +26,13 @@ export class SlotManager {
 
     this.selectedSlotIndex = null;
     this.production = null;
+    this.previousProduction = null;
+    this.lastComparison = null;
 
     // Place exactly one Assembler and one Presser initially
     this.assignMachine(MACHINE_TYPES.ASSEMBLER, 0);
     this.assignMachine(MACHINE_TYPES.PRESSER, 1);
-    this.recalculateProduction();
+    this.recalculateProduction(false);
   }
 
   /**
@@ -91,17 +93,55 @@ export class SlotManager {
       toSlot[key] = tmp;
     }
 
-    this.recalculateProduction();
+    this.recalculateProduction(true);
     return true;
+  }
+
+  /**
+   * Simulates moving/swapping fromIndex and toIndex without mutating state,
+   * returning the projected ProductionCalculator evaluation for live drag preview.
+   * @param {number} fromIndex
+   * @param {number} toIndex
+   * @returns {object|null}
+   */
+  previewMoveOrSwap(fromIndex, toIndex) {
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return null;
+    if (!this.slots[fromIndex]?.machineType || !this.slots[toIndex]) return null;
+
+    const simulated = this.slots.map((s) => ({ ...s }));
+    const tmpType = simulated[fromIndex].machineType;
+    const tmpIn = simulated[fromIndex].inputCount;
+    simulated[fromIndex].machineType = simulated[toIndex].machineType;
+    simulated[fromIndex].inputCount = simulated[toIndex].inputCount;
+    simulated[toIndex].machineType = tmpType;
+    simulated[toIndex].inputCount = tmpIn;
+
+    return ProductionCalculator.evaluate(simulated);
   }
 
   /**
    * Re-evaluates production rates, chaining, and slot statuses
    * based on the current machine arrangement.
+   * @param {boolean} [recordComparison=false]
    * @returns {object}
    */
-  recalculateProduction() {
+  recalculateProduction(recordComparison = false) {
+    if (recordComparison && this.production) {
+      this.previousProduction = this.production;
+    }
+
     this.production = ProductionCalculator.evaluate(this.slots);
+
+    if (recordComparison && this.previousProduction) {
+      const revenueDelta = Math.round(
+        this.production.revenuePerMin - this.previousProduction.revenuePerMin
+      );
+      this.lastComparison = {
+        revenueDelta,
+        prevLabel: this.previousProduction.arrangementLabel,
+        nextLabel: this.production.arrangementLabel,
+      };
+    }
 
     for (let i = 0; i < this.slots.length; i++) {
       const slot = this.slots[i];

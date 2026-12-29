@@ -226,24 +226,24 @@ export class MachineRenderer {
   }
 
   /**
-   * Draws a floating drag ghost of the machine following the pointer.
+   * Draws a floating drag ghost of the machine following the pointer,
+   * optionally showing the projected arrangement outcome.
    */
-  static drawDragGhost(ctx, machineType, x, y, elapsed, isValidTarget) {
+  static drawDragGhost(ctx, machineType, x, y, elapsed, isValidTarget, previewProd = null) {
     const machineCfg = GAME_CONFIG.machines[machineType];
     if (!machineCfg) return;
 
     ctx.save();
     ctx.translate(x, y);
 
-    // Subtle elevation card
-    const cardW = 120;
-    const cardH = 104;
+    const cardW = 128;
+    const cardH = previewProd ? 120 : 104;
     ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 8;
 
     MachineRenderer._roundRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 12);
-    ctx.fillStyle = "rgba(19, 27, 43, 0.92)";
+    ctx.fillStyle = "rgba(19, 27, 43, 0.94)";
     ctx.fill();
 
     ctx.shadowColor = "transparent";
@@ -255,8 +255,8 @@ export class MachineRenderer {
       ctx,
       machineType,
       0,
-      -8,
-      0.85,
+      previewProd ? -14 : -8,
+      0.82,
       machineCfg.color,
       elapsed,
       true
@@ -266,7 +266,22 @@ export class MachineRenderer {
     ctx.textBaseline = "bottom";
     ctx.fillStyle = "#f8fafc";
     ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-    ctx.fillText(machineCfg.name, 0, cardH / 2 - 8);
+    ctx.fillText(machineCfg.name, 0, cardH / 2 - (previewProd ? 24 : 8));
+
+    if (previewProd) {
+      const badgeColor = previewProd.isChained
+        ? previewProd.gapSlots === 0
+          ? "#34d399"
+          : "#38bdf8"
+        : "#fbbf24";
+      ctx.fillStyle = badgeColor;
+      ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      ctx.fillText(
+        `$${Math.round(previewProd.revenuePerMin)}/m • ${previewProd.isChained ? `${Math.round(previewProd.efficiency * 100)}%` : "STARVED"}`,
+        0,
+        cardH / 2 - 7
+      );
+    }
 
     ctx.restore();
   }

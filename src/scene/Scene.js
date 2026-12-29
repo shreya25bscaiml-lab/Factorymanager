@@ -458,6 +458,9 @@ export class Scene {
     ctx.lineTo(area.x + area.w - pad, headerBottom);
     ctx.stroke();
 
+    // Arrangement Outcome & Comparison Feedback Banner
+    this._drawArrangementInsight(ctx, area.x + pad, headerBottom + 8, area.w - pad * 2, prod);
+
     if (layout.conveyor && layout.conveyor.mode === "row") {
       this._drawConveyorTrack(ctx, layout.conveyor);
     }
@@ -506,15 +509,57 @@ export class Scene {
       const validTarget =
         this.dragState.targetSlotIndex !== null &&
         this.dragState.targetSlotIndex !== this.dragState.sourceSlotIndex;
+      const previewProd = validTarget
+        ? this.slotManager.previewMoveOrSwap(
+            this.dragState.sourceSlotIndex,
+            this.dragState.targetSlotIndex
+          )
+        : null;
       MachineRenderer.drawDragGhost(
         ctx,
         this.dragState.machineType,
         this.dragState.currentX,
         this.dragState.currentY,
         this.elapsed,
-        validTarget
+        validTarget,
+        previewProd
       );
     }
+  }
+
+  _drawArrangementInsight(ctx, x, y, w, prod) {
+    ctx.save();
+    let msg;
+    let color;
+
+    if (!prod.isChained) {
+      msg = "Outcome: Presser STARVED (place Assembler left of Presser to craft Pressed Plates)";
+      color = "#fbbf24";
+    } else if (prod.gapSlots === 0) {
+      msg = "Optimal Sequence: Direct Feed (115%) — Assembler feeds Presser with zero delay";
+      color = "#34d399";
+    } else {
+      msg = `Conveyor Gap (${prod.gapSlots} slot): ${Math.round(prod.efficiency * 100)}% — move Assembler & Presser adjacent for 115%`;
+      color = "#38bdf8";
+    }
+
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    ctx.fillStyle = color;
+    ctx.font = "500 11px system-ui, -apple-system, sans-serif";
+    ctx.fillText(msg, x, y);
+
+    const comp = this.slotManager.lastComparison;
+    if (comp && comp.revenueDelta !== 0 && w > 540) {
+      const sign = comp.revenueDelta > 0 ? "▲ +" : "▼ -";
+      const deltaColor = comp.revenueDelta > 0 ? "#34d399" : "#f87171";
+      ctx.textAlign = "right";
+      ctx.fillStyle = deltaColor;
+      ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      ctx.fillText(`${sign}$${Math.abs(comp.revenueDelta)}/min vs prev`, x + w, y);
+    }
+
+    ctx.restore();
   }
 
   _drawConveyorTrack(ctx, conveyor) {
