@@ -25,7 +25,12 @@ export class Scene {
     this._dragThreshold = 6;
     this._replayButtonRect = null;
     this._nextButtonRect = null;
+    this._hudRestartRect = null;
+    this._hudHelpRect = null;
     this._levelIndex = 0;
+    this.showHelp = false;
+    this._transitionAlpha = 1;
+    this._overlayAlpha = 0;
 
     this._loadLevel(0);
   }
@@ -66,6 +71,16 @@ export class Scene {
     this._replayButtonRect = null;
     this._nextButtonRect = null;
     this.levelSummary = null;
+    this.showHelp = false;
+    this._transitionAlpha = 1;
+    this._overlayAlpha = 0;
+  }
+
+  /**
+   * Restarts the currently active level.
+   */
+  restartLevel() {
+    this._loadLevel(this._levelIndex);
   }
 
   /**
@@ -151,6 +166,31 @@ export class Scene {
   onPointerUp(x, y) {
     this.setPointer(x, y, true);
 
+    if (this.showHelp) {
+      this.showHelp = false;
+      this.dragState = null;
+      return;
+    }
+
+    if (this._hudRestartRect && this._isPointInRect(x, y, this._hudRestartRect)) {
+      this.restartLevel();
+      this.dragState = null;
+      return;
+    }
+
+    if (this._hudHelpRect && this._isPointInRect(x, y, this._hudHelpRect)) {
+      this.showHelp = !this.showHelp;
+      this.dragState = null;
+      return;
+    }
+
+    if (
+      (this._hudRestartRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._hudRestartRect)) ||
+      (this._hudHelpRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._hudHelpRect))
+    ) {
+      return "pointer";
+    }
+
     if (
       this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE ||
       this.gameState === GAME_CONFIG.states.GAME_OVER
@@ -200,6 +240,31 @@ export class Scene {
     if (this.dragState?.isDragging) return "grabbing";
     if (!this.pointer.active || this.pointer.x === null || this.pointer.y === null) {
       return "default";
+    }
+
+    if (this.showHelp) {
+      this.showHelp = false;
+      this.dragState = null;
+      return;
+    }
+
+    if (this._hudRestartRect && this._isPointInRect(x, y, this._hudRestartRect)) {
+      this.restartLevel();
+      this.dragState = null;
+      return;
+    }
+
+    if (this._hudHelpRect && this._isPointInRect(x, y, this._hudHelpRect)) {
+      this.showHelp = !this.showHelp;
+      this.dragState = null;
+      return;
+    }
+
+    if (
+      (this._hudRestartRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._hudRestartRect)) ||
+      (this._hudHelpRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._hudHelpRect))
+    ) {
+      return "pointer";
     }
 
     if (
@@ -269,7 +334,16 @@ export class Scene {
   update(dt, elapsed) {
     this.elapsed = elapsed;
 
-    if (this.gameState !== GAME_CONFIG.states.PLAYING) return;
+    if (this._transitionAlpha > 0) {
+      this._transitionAlpha = Math.max(0, this._transitionAlpha - dt * 3.5);
+    }
+
+    if (this.gameState !== GAME_CONFIG.states.PLAYING) {
+      this._overlayAlpha = Math.min(1, this._overlayAlpha + dt * 4.5);
+      return;
+    }
+
+    if (this.showHelp) return;
 
     if (!this.noTimePressure && this.timeRemaining !== null) {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
@@ -418,11 +492,47 @@ export class Scene {
     this._drawProductionArea(ctx, this.layout);
     OrderPanelRenderer.drawPanel(ctx, this.layout.orderPanel, this.orderManager);
 
+    if (this.showHelp) {
+      this.showHelp = false;
+      this.dragState = null;
+      return;
+    }
+
+    if (this._hudRestartRect && this._isPointInRect(x, y, this._hudRestartRect)) {
+      this.restartLevel();
+      this.dragState = null;
+      return;
+    }
+
+    if (this._hudHelpRect && this._isPointInRect(x, y, this._hudHelpRect)) {
+      this.showHelp = !this.showHelp;
+      this.dragState = null;
+      return;
+    }
+
+    if (
+      (this._hudRestartRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._hudRestartRect)) ||
+      (this._hudHelpRect && this._isPointInRect(this.pointer.x, this.pointer.y, this._hudHelpRect))
+    ) {
+      return "pointer";
+    }
+
+    if (this.showHelp) {
+      this._drawHelpOverlay(ctx);
+    }
+
     if (
       this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE ||
       this.gameState === GAME_CONFIG.states.GAME_OVER
     ) {
       this._drawEndStateOverlay(ctx);
+    }
+
+    if (this._transitionAlpha > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(11, 15, 23, ${this._transitionAlpha.toFixed(3)})`;
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.restore();
     }
   }
 
@@ -458,42 +568,91 @@ export class Scene {
     const cy = y + h / 2;
     const pad = 18;
 
-    // Left: Level Title (or compact level badge on narrow screens)
+    // Left: Consistent Level Indicator Pill & Title
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "700 15px system-ui, -apple-system, sans-serif";
-    const titleText = w > 720 ? this.levelName : `L${this.level}`;
-    ctx.fillText(titleText, x + pad, cy);
+    const badgeW = 62;
+    const badgeH = 24;
+    const badgeX = x + pad;
+    const badgeY = cy - badgeH / 2;
+    this._roundRect(ctx, badgeX, badgeY, badgeW, badgeH, 6);
+    ctx.fillStyle = this.isTraining ? "rgba(56, 189, 248, 0.16)" : "rgba(251, 191, 36, 0.16)";
+    ctx.fill();
+    ctx.strokeStyle = this.isTraining ? "#38bdf8" : "#fbbf24";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = this.isTraining ? "#7dd3fc" : "#fde68a";
+    ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText(`LVL ${this.level}/${GAME_CONFIG.levels.length}`, badgeX + badgeW / 2, cy);
+
+    ctx.textAlign = "left";
+    if (w > 860) {
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+      const shortTitle = this.levelName.replace(/^Level \d+:\s*/, "");
+      ctx.fillText(shortTitle, badgeX + badgeW + 10, cy);
+    }
 
     // Center-Left: Score, Credits & Orders
-    const statsX = x + (w > 720 ? Math.min(240, Math.round(w * 0.25)) : 54);
-    ctx.font = "600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    const statsX = badgeX + badgeW + (w > 860 ? 132 : 14);
+    ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
     ctx.fillStyle = this.orderManager.scorePulse > 0.2 ? "#6ee7b7" : "#fbbf24";
     ctx.fillText(`SCORE ${this.orderManager.score}`, statsX, cy);
 
-    if (w > 480) {
+    if (w > 540) {
       ctx.fillStyle = "#34d399";
-      ctx.fillText(`$${this.credits}`, statsX + 108, cy);
+      ctx.fillText(`$${this.credits}`, statsX + 96, cy);
     }
 
-    if (w > 600) {
+    if (w > 660) {
       ctx.fillStyle = "#38bdf8";
       ctx.fillText(
-        `ORDERS ${this.orderManager.ordersCompleted}/${this.targetOrders}`,
-        statsX + 188,
+        `ORD ${this.orderManager.ordersCompleted}/${this.targetOrders}`,
+        statsX + 164,
         cy
       );
     }
 
-    ctx.textAlign = "right";
-    ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(`${fps} FPS`, x + w - pad, cy);
+    // Right: Help (?), Restart (↻), Timer & FPS
+    const btnSize = 26;
+    const btnY = cy - btnSize / 2;
+    const restartX = x + w - pad - btnSize;
+    const helpX = restartX - btnSize - 8;
 
+    this._hudRestartRect = { x: restartX, y: btnY, w: btnSize, h: btnSize };
+    this._hudHelpRect = { x: helpX, y: btnY, w: btnSize, h: btnSize };
+
+    for (const [rect, label, active] of [
+      [this._hudHelpRect, "?", this.showHelp],
+      [this._hudRestartRect, "↻", false],
+    ]) {
+      this._roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 6);
+      ctx.fillStyle = active ? "#38bdf8" : "#1e293b";
+      ctx.fill();
+      ctx.strokeStyle = active ? "#7dd3fc" : "rgba(148, 163, 184, 0.28)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = active ? "#0b0f17" : "#cbd5e1";
+      ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+      ctx.fillText(label, rect.x + rect.w / 2, cy);
+    }
+
+    ctx.textAlign = "right";
+    ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    const rightTextX = helpX - 14;
+    if (w > 760) {
+      ctx.fillStyle = "#64748b";
+      ctx.fillText(`${fps} FPS`, rightTextX, cy);
+    }
+
+    const timerX = w > 760 ? rightTextX - 58 : rightTextX;
     if (this.noTimePressure || this.timeRemaining === null) {
       ctx.fillStyle = "#38bdf8";
-      ctx.fillText("UNTIMED", x + w - pad - 68, cy);
+      ctx.fillText("UNTIMED", timerX, cy);
     } else {
       const mins = Math.floor(this.timeRemaining / 60);
       const secs = Math.floor(this.timeRemaining % 60)
@@ -506,10 +665,9 @@ export class Scene {
       ctx.save();
       ctx.globalAlpha = pulse;
       ctx.fillStyle = isCritical ? "#f87171" : isLow ? "#fbbf24" : "#e2e8f0";
-      ctx.fillText(`TIME ${mins}:${secs}`, x + w - pad - 68, cy);
+      ctx.fillText(`TIME ${mins}:${secs}`, timerX, cy);
       ctx.restore();
 
-      // Countdown progress bar along bottom edge of HUD
       if (this.timeLimitSeconds > 0) {
         const ratio = Math.max(0, Math.min(1, this.timeRemaining / this.timeLimitSeconds));
         const barW = Math.max(0, (w - 24) * ratio);
@@ -713,6 +871,54 @@ export class Scene {
     ctx.restore();
   }
 
+  _drawHelpOverlay(ctx) {
+    ctx.save();
+    ctx.fillStyle = "rgba(11, 15, 23, 0.8)";
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const cardW = Math.min(460, this.width - 36);
+    const cardH = 260;
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const x = cx - cardW / 2;
+    const y = cy - cardH / 2;
+
+    this._roundRect(ctx, x, y, cardW, cardH, 16);
+    ctx.fillStyle = "#101726";
+    ctx.fill();
+    ctx.lineWidth = 1.75;
+    ctx.strokeStyle = "#38bdf8";
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText("HOW TO PLAY", cx, y + 22);
+
+    const lines = [
+      "• Drag or click Assembler & Presser to place them in any of the 4 slots.",
+      "• Assembler → Presser (adjacent) gives 115% Direct Feed for Pressed Plates.",
+      "• Place Presser before Assembler to output Component Modules directly.",
+      "• In Level 2, dodge moving Hazard Blockers & keep conveyors clear.",
+      "• Press [R] or click ↻ in the HUD anytime to restart the current level.",
+    ];
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "12.5px system-ui, -apple-system, sans-serif";
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, x + 24, y + 58 + idx * 30);
+    });
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText("Click anywhere to resume", cx, y + cardH - 28);
+
+    ctx.restore();
+  }
+
   _drawEndStateOverlay(ctx) {
     const isComplete = this.gameState === GAME_CONFIG.states.LEVEL_COMPLETE;
     const summary = this.levelSummary ?? {
@@ -727,6 +933,7 @@ export class Scene {
     };
 
     ctx.save();
+    ctx.globalAlpha = Math.max(0.05, this._overlayAlpha);
     ctx.fillStyle = "rgba(11, 15, 23, 0.82)";
     ctx.fillRect(0, 0, this.width, this.height);
 

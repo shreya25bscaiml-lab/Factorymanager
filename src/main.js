@@ -76,6 +76,14 @@ function bootstrap() {
 
   loop.start();
 
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "r" || event.key === "R") {
+      scene.restartLevel();
+    } else if (event.key === "h" || event.key === "H" || event.key === "?") {
+      scene.showHelp = !scene.showHelp;
+    }
+  });
+
   window.addEventListener("beforeunload", () => {
     loop.stop();
     canvasManager.destroy();
