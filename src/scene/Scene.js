@@ -1,4 +1,4 @@
-import { GAME_CONFIG } from "../config/gameConfig.js";
+import { GAME_CONFIG, MACHINE_TYPES } from "../config/gameConfig.js";
 import { FactoryLayout } from "../factory/FactoryLayout.js";
 import { MachineRenderer } from "../factory/MachineRenderer.js";
 import { OrderPanelRenderer } from "../factory/OrderPanelRenderer.js";
@@ -214,19 +214,78 @@ export class Scene {
     if (this.gameState !== GAME_CONFIG.states.PLAYING) return;
 
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    const prod = this.slotManager.production;
 
     for (const slot of this.slotManager.slots) {
-      if (!slot.unlocked || !slot.active || !slot.machineType) continue;
-      const machineCfg = GAME_CONFIG.machines[slot.machineType];
-      const cycleTime = machineCfg?.baseCycleTime ?? 2.5;
-      slot.progress = (slot.progress + dt / cycleTime) % 1;
+      if (!slot.unlocked || !slot.active || !slot.machineType || slot.cycleTime <= 0) {
+        if (!slot.active) slot.progress = 0;
+        continue;
+      }
+
+      slot.progress += dt / slot.cycleTime;
+      if (slot.progress >= 1) {
+        slot.progress -= 1;
+        this._completeMachineCycle(slot, prod);
+      }
     }
 
     for (const order of this.orders) {
       order.remaining -= dt;
       if (order.remaining <= 0) {
         order.remaining = order.patience;
+        order.delivered = 0;
       }
+    }
+  }
+
+  _completeMachineCycle(slot, prod) {
+    const maxIn = GAME_CONFIG.production.maxInputQueue;
+    const maxOut = GAME_CONFIG.production.maxOutputBuffer;
+
+    if (slot.machineType === MACHINE_TYPES.ASSEMBLER) {
+      if (prod.isChained) {
+        const presserSlot = this.slotManager.slots[prod.presserIndex];
+        if (presserSlot && presserSlot.inputCount < maxIn) {
+          presserSlot.inputCount += 1;
+        } else if (slot.outputCount < maxOut) {
+          slot.outputCount += 1;
+        }
+      } else {
+        slot.outputCount = Math.min(maxOut, slot.outputCount + 1);
+        this._deliverItem("component_module");
+      }
+      return;
+    }
+
+    if (slot.machineType === MACHINE_TYPES.PRESSER) {
+      if (slot.inputCount > 0) {
+        slot.inputCount -= 1;
+        slot.outputCount = Math.min(maxOut, slot.outputCount + 1);
+        this._deliverItem("pressed_plate");
+        this.slotManager.recalculateProduction();
+      }
+    }
+  }
+
+  _deliverItem(itemId) {
+    const itemCfg = GAME_CONFIG.orders.items[itemId];
+    const baseValue = itemCfg?.baseValue ?? 0;
+
+    const matchingOrder = this.orders.find(
+      (o) => o.itemId === itemId && o.delivered < o.quantity
+    );
+
+    if (matchingOrder) {
+      matchingOrder.delivered += 1;
+      if (matchingOrder.delivered >= matchingOrder.quantity) {
+        this.credits += matchingOrder.reward;
+        this.revenue += matchingOrder.reward;
+        matchingOrder.delivered = 0;
+        matchingOrder.remaining = matchingOrder.patience;
+      }
+    } else {
+      this.credits += baseValue;
+      this.revenue += baseValue;
     }
   }
 
@@ -332,11 +391,11 @@ export class Scene {
     ctx.fillStyle = "#94a3b8";
     ctx.fillText("PRODUCTION FLOOR", area.x + pad, area.y + pad);
 
-    const counts = this.slotManager.getMachineCounts();
+    const prod = this.slotManager.production;
     ctx.textAlign = "right";
-    ctx.fillStyle = "#34d399";
+    ctx.fillStyle = prod.isChained ? "#34d399" : "#fbbf24";
     ctx.fillText(
-      `ASSEMBLER: ${counts.assembler}/1  |  PRESSER: ${counts.presser}/1`,
+      `${prod.arrangementLabel}  •  ~$${Math.round(prod.revenuePerMin)}/min`,
       area.x + area.w - pad,
       area.y + pad
     );
@@ -401,6 +460,7 @@ export class Scene {
 
   _drawConveyorTrack(ctx, conveyor) {
     const { x1, x2, y } = conveyor;
+    const isChained = this.slotManager.production?.isChained;
     ctx.save();
 
     ctx.strokeStyle = "#1e293b";
@@ -411,10 +471,10 @@ export class Scene {
     ctx.lineTo(x2, y);
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+    ctx.strokeStyle = isChained ? "rgba(52, 211, 153, 0.55)" : "rgba(251, 191, 36, 0.3)";
     ctx.lineWidth = 3;
     ctx.setLineDash([10, 14]);
-    ctx.lineDashOffset = -(this.elapsed * 36);
+    ctx.lineDashOffset = -(this.elapsed * (isChained ? 44 : 24));
     ctx.beginPath();
     ctx.moveTo(x1, y);
     ctx.lineTo(x2, y);

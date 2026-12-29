@@ -1,4 +1,5 @@
 import { GAME_CONFIG, MACHINE_TYPES } from "../config/gameConfig.js";
+import { ProductionCalculator } from "./ProductionCalculator.js";
 
 /**
  * Manages the four factory slots and enforces the invariant that
@@ -14,6 +15,9 @@ export class SlotManager {
       unlockCost: 0,
       machineType: null,
       active: false,
+      statusLabel: "EMPTY",
+      cycleTime: 0,
+      ratePerMin: 0,
       progress: 0,
       inputCount: 0,
       outputCount: 0,
@@ -21,10 +25,12 @@ export class SlotManager {
     }));
 
     this.selectedSlotIndex = null;
+    this.production = null;
 
     // Place exactly one Assembler and one Presser initially
     this.assignMachine(MACHINE_TYPES.ASSEMBLER, 0);
     this.assignMachine(MACHINE_TYPES.PRESSER, 1);
+    this.recalculateProduction();
   }
 
   /**
@@ -59,13 +65,15 @@ export class SlotManager {
     target.machineType = machineType;
     target.active = true;
     target.progress = 0;
-    target.inputCount = machineType === MACHINE_TYPES.ASSEMBLER ? 0 : 1;
+    target.inputCount = 0;
     target.outputCount = 0;
+    this.recalculateProduction();
     return true;
   }
 
   /**
    * Moves the machine from fromIndex to toIndex, swapping if toIndex is occupied.
+   * Immediately recalculates production rules for the new arrangement.
    * @param {number} fromIndex
    * @param {number} toIndex
    * @returns {boolean}
@@ -83,7 +91,28 @@ export class SlotManager {
       toSlot[key] = tmp;
     }
 
+    this.recalculateProduction();
     return true;
+  }
+
+  /**
+   * Re-evaluates production rates, chaining, and slot statuses
+   * based on the current machine arrangement.
+   * @returns {object}
+   */
+  recalculateProduction() {
+    this.production = ProductionCalculator.evaluate(this.slots);
+
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
+      const metrics = this.production.perSlot[i];
+      slot.active = metrics.active;
+      slot.statusLabel = metrics.status;
+      slot.cycleTime = metrics.cycleTime;
+      slot.ratePerMin = metrics.ratePerMin;
+    }
+
+    return this.production;
   }
 
   /**

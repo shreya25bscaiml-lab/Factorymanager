@@ -124,9 +124,17 @@ export class MachineRenderer {
       ctx.fillStyle = hasSelection || isDraggingAny ? "#38bdf8" : "#64748b";
       ctx.fillText(hasSelection || isDraggingAny ? "AVAILABLE" : "EMPTY", x + w - 12, y + headerH / 2);
     } else {
-      const statusColor = slotState.active ? "#34d399" : "#94a3b8";
+      const label = slotState.statusLabel || (slotState.active ? "RUN" : "IDLE");
+      const statusColor =
+        label === "STARVED"
+          ? "#f87171"
+          : label === "DRAINING"
+            ? "#fbbf24"
+            : slotState.active
+              ? "#34d399"
+              : "#94a3b8";
       ctx.fillStyle = statusColor;
-      ctx.fillText(slotState.active ? "RUN" : "IDLE", x + w - 12, y + headerH / 2);
+      ctx.fillText(label, x + w - 12, y + headerH / 2);
     }
 
     if (!slotState.unlocked) {
@@ -202,16 +210,17 @@ export class MachineRenderer {
       ctx.fill();
     }
 
-    // Buffer Pips (Input / Output)
+    // Buffer Pips & Output Rate
     const pipY = barY + 14;
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     ctx.fillStyle = "#94a3b8";
-    ctx.fillText(`IN:${slotState.inputCount ?? 0}`, barX, pipY);
+    ctx.fillText(`IN:${slotState.inputCount ?? 0} OUT:${slotState.outputCount ?? 0}`, barX, pipY);
 
     ctx.textAlign = "right";
-    ctx.fillText(`OUT:${slotState.outputCount ?? 0}`, barX + barW, pipY);
+    ctx.fillStyle = slotState.ratePerMin > 0 ? "#38bdf8" : "#64748b";
+    ctx.fillText(`${(slotState.ratePerMin ?? 0).toFixed(1)}/m`, barX + barW, pipY);
 
     ctx.restore();
   }
