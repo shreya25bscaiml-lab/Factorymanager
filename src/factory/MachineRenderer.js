@@ -1,19 +1,47 @@
 import { GAME_CONFIG, MACHINE_TYPES } from "../config/gameConfig.js";
 
 /**
- * Renders the 4 machine slots and distinct procedural visuals for
- * the Assembler and Presser machines.
+ * Renders the 4 machine slots, distinct procedural visuals for
+ * the Assembler and Presser, and drag-and-drop placement feedback.
  */
 export class MachineRenderer {
   /**
    * Draws a single machine slot card with its status, machine visual,
-   * progress bar, and input/output buffer indicators.
+   * progress bar, buffer indicators, and drag/drop feedback.
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {{ x: number, y: number, w: number, h: number }} rect
+   * @param {object} slotState
+   * @param {number} elapsed
+   * @param {object} [uiState]
+   * @param {boolean} [uiState.isHovered]
+   * @param {boolean} [uiState.isSelected]
+   * @param {boolean} [uiState.hasSelection]
+   * @param {boolean} [uiState.isDragSource]
+   * @param {boolean} [uiState.isDropTarget]
+   * @param {string|null} [uiState.draggedMachineType]
    */
-  static drawSlot(ctx, rect, slotState, elapsed, isHovered, isSelected = false, hasSelection = false) {
+  static drawSlot(ctx, rect, slotState, elapsed, uiState = {}) {
+    const {
+      isHovered = false,
+      isSelected = false,
+      hasSelection = false,
+      isDragSource = false,
+      isDropTarget = false,
+      draggedMachineType = null,
+    } = uiState;
+
     const { x, y, w, h } = rect;
     const machineCfg = slotState.machineType
       ? GAME_CONFIG.machines[slotState.machineType]
       : null;
+    const draggedCfg = draggedMachineType
+      ? GAME_CONFIG.machines[draggedMachineType]
+      : null;
+
+    const isDraggingAny = draggedMachineType !== null;
+    const isSwapTarget = isDropTarget && !isDragSource && Boolean(slotState.machineType);
+    const isPlaceTarget = isDropTarget && !isDragSource && !slotState.machineType;
 
     ctx.save();
 
@@ -22,6 +50,10 @@ export class MachineRenderer {
     MachineRenderer._roundRect(ctx, x, y, w, h, radius);
     if (!slotState.unlocked) {
       ctx.fillStyle = "#0e1420";
+    } else if (isPlaceTarget || isSwapTarget) {
+      ctx.fillStyle = "#19293f";
+    } else if (isDragSource) {
+      ctx.fillStyle = "#0d1422";
     } else if (isSelected) {
       ctx.fillStyle = "#1b2840";
     } else if (isHovered) {
@@ -31,13 +63,24 @@ export class MachineRenderer {
     }
     ctx.fill();
 
-    // Border with clear state hierarchy
-    ctx.lineWidth = isSelected ? 2.5 : isHovered ? 2 : 1.25;
-    if (!slotState.unlocked || (!slotState.machineType && !isHovered && !hasSelection)) {
+    // Border with clear placement feedback
+    ctx.lineWidth = isDropTarget || isSelected ? 2.5 : isHovered ? 2 : 1.25;
+    if (!slotState.unlocked) {
       ctx.setLineDash([5, 5]);
       ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    } else if (isPlaceTarget || isSwapTarget) {
+      ctx.strokeStyle = draggedCfg?.color ?? "#38bdf8";
+    } else if (isDragSource) {
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
     } else if (isSelected) {
       ctx.strokeStyle = machineCfg?.color ?? "#38bdf8";
+    } else if (isDraggingAny && !slotState.machineType) {
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+    } else if (!slotState.machineType && !isHovered && !hasSelection) {
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
     } else if (slotState.blocker) {
       ctx.strokeStyle = GAME_CONFIG.blockers.types[slotState.blocker]?.color ?? "#f87171";
     } else if (isHovered) {
@@ -65,12 +108,21 @@ export class MachineRenderer {
     if (!slotState.unlocked) {
       ctx.fillStyle = "#64748b";
       ctx.fillText("LOCKED", x + w - 12, y + headerH / 2);
+    } else if (isDragSource) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("MOVING...", x + w - 12, y + headerH / 2);
+    } else if (isSwapTarget) {
+      ctx.fillStyle = draggedCfg?.color ?? "#38bdf8";
+      ctx.fillText("SWAP", x + w - 12, y + headerH / 2);
+    } else if (isPlaceTarget) {
+      ctx.fillStyle = draggedCfg?.color ?? "#38bdf8";
+      ctx.fillText("DROP HERE", x + w - 12, y + headerH / 2);
     } else if (isSelected) {
       ctx.fillStyle = machineCfg?.color ?? "#38bdf8";
       ctx.fillText("SELECTED", x + w - 12, y + headerH / 2);
     } else if (!slotState.machineType) {
-      ctx.fillStyle = hasSelection ? "#38bdf8" : "#64748b";
-      ctx.fillText(hasSelection ? "PLACE HERE" : "EMPTY", x + w - 12, y + headerH / 2);
+      ctx.fillStyle = hasSelection || isDraggingAny ? "#38bdf8" : "#64748b";
+      ctx.fillText(hasSelection || isDraggingAny ? "AVAILABLE" : "EMPTY", x + w - 12, y + headerH / 2);
     } else {
       const statusColor = slotState.active ? "#34d399" : "#94a3b8";
       ctx.fillStyle = statusColor;
@@ -84,9 +136,23 @@ export class MachineRenderer {
     }
 
     if (!slotState.machineType) {
-      MachineRenderer._drawEmptyBody(ctx, x, y + headerH, w, h - headerH, hasSelection);
+      MachineRenderer._drawEmptyBody(
+        ctx,
+        x,
+        y + headerH,
+        w,
+        h - headerH,
+        hasSelection || isDraggingAny,
+        isPlaceTarget,
+        draggedCfg?.color ?? "#38bdf8"
+      );
       ctx.restore();
       return;
+    }
+
+    // Dim the slot contents while its machine is being dragged
+    if (isDragSource) {
+      ctx.globalAlpha = 0.28;
     }
 
     // Machine Visual Area
@@ -150,20 +216,69 @@ export class MachineRenderer {
     ctx.restore();
   }
 
-  static _drawEmptyBody(ctx, x, y, w, h, hasSelection) {
+  /**
+   * Draws a floating drag ghost of the machine following the pointer.
+   */
+  static drawDragGhost(ctx, machineType, x, y, elapsed, isValidTarget) {
+    const machineCfg = GAME_CONFIG.machines[machineType];
+    if (!machineCfg) return;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Subtle elevation card
+    const cardW = 120;
+    const cardH = 104;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 8;
+
+    MachineRenderer._roundRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 12);
+    ctx.fillStyle = "rgba(19, 27, 43, 0.92)";
+    ctx.fill();
+
+    ctx.shadowColor = "transparent";
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isValidTarget ? machineCfg.color : "rgba(148, 163, 184, 0.5)";
+    ctx.stroke();
+
+    MachineRenderer._drawMachineGraphic(
+      ctx,
+      machineType,
+      0,
+      -8,
+      0.85,
+      machineCfg.color,
+      elapsed,
+      true
+    );
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.fillText(machineCfg.name, 0, cardH / 2 - 8);
+
+    ctx.restore();
+  }
+
+  static _drawEmptyBody(ctx, x, y, w, h, highlightAvailable, isDropTarget, accentColor) {
     const cx = x + w / 2;
     const cy = y + h / 2;
 
     ctx.save();
-    ctx.strokeStyle = hasSelection ? "rgba(56, 189, 248, 0.5)" : "rgba(148, 163, 184, 0.2)";
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = isDropTarget
+      ? accentColor
+      : highlightAvailable
+        ? "rgba(56, 189, 248, 0.5)"
+        : "rgba(148, 163, 184, 0.2)";
+    ctx.lineWidth = isDropTarget ? 2 : 1.5;
     ctx.setLineDash([4, 4]);
     MachineRenderer._roundRect(ctx, cx - 34, cy - 28, 68, 44, 8);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Plus / target mark
-    ctx.strokeStyle = hasSelection ? "#38bdf8" : "#475569";
+    ctx.strokeStyle = isDropTarget ? accentColor : highlightAvailable ? "#38bdf8" : "#475569";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(cx - 8, cy - 6);
@@ -174,9 +289,13 @@ export class MachineRenderer {
 
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ctx.fillStyle = hasSelection ? "#7dd3fc" : "#64748b";
-    ctx.font = "11px system-ui, -apple-system, sans-serif";
-    ctx.fillText(hasSelection ? "Click to move here" : "Available Slot", cx, cy + 26);
+    ctx.fillStyle = isDropTarget ? accentColor : highlightAvailable ? "#7dd3fc" : "#64748b";
+    ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      isDropTarget ? "Release to place" : highlightAvailable ? "Drop or click here" : "Available Slot",
+      cx,
+      cy + 26
+    );
     ctx.restore();
   }
 
@@ -207,7 +326,6 @@ export class MachineRenderer {
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
 
-    // Base chassis
     MachineRenderer._roundRect(ctx, -46, -34, 92, 68, 10);
     ctx.fillStyle = "#1e293b";
     ctx.fill();
@@ -215,7 +333,6 @@ export class MachineRenderer {
     ctx.strokeStyle = accent;
     ctx.stroke();
 
-    // Inner recess
     MachineRenderer._roundRect(ctx, -36, -24, 72, 48, 6);
     ctx.fillStyle = "#0f172a";
     ctx.fill();
@@ -223,11 +340,9 @@ export class MachineRenderer {
     const spin = active ? elapsed * 2.4 : 0;
 
     if (type === MACHINE_TYPES.ASSEMBLER) {
-      // Distinct Assembler: Dual interlocking gears + robotic assembly arms
       MachineRenderer._drawGear(ctx, -13, 2, 13, 6, spin, accent);
       MachineRenderer._drawGear(ctx, 13, 2, 10, 5, -spin * 1.2 + 0.3, "#e2e8f0");
 
-      // Overhead robotic gantry arms
       const armSwing = active ? Math.sin(elapsed * 4) * 3 : 0;
       ctx.strokeStyle = "#94a3b8";
       ctx.lineWidth = 2.5;
@@ -238,7 +353,6 @@ export class MachineRenderer {
       ctx.lineTo(10 - armSwing, -11);
       ctx.stroke();
 
-      // Weld spark at center
       if (active && Math.sin(elapsed * 12) > 0.2) {
         ctx.fillStyle = "#6ee7b7";
         ctx.beginPath();
@@ -246,21 +360,17 @@ export class MachineRenderer {
         ctx.fill();
       }
     } else if (type === MACHINE_TYPES.PRESSER) {
-      // Distinct Presser: Heavy hydraulic frame + reciprocating ram + anvil die
       const press = active ? Math.pow(0.5 + 0.5 * Math.sin(elapsed * 3.2), 2) * 12 : 0;
 
-      // Side hydraulic pillars
       ctx.fillStyle = "#475569";
       ctx.fillRect(-26, -20, 5, 40);
       ctx.fillRect(21, -20, 5, 40);
 
-      // Lower anvil & workpiece
       ctx.fillStyle = "#64748b";
       ctx.fillRect(-20, 12, 40, 8);
       ctx.fillStyle = accent;
       ctx.fillRect(-12, 6, 24, 6);
 
-      // Hydraulic piston rod & heavy press head
       ctx.fillStyle = "#cbd5e1";
       ctx.fillRect(-4, -22, 8, 12 + press);
       ctx.fillStyle = accent;
@@ -270,7 +380,6 @@ export class MachineRenderer {
       ctx.strokeRect(-18, -10 + press, 36, 9);
     }
 
-    // Status LED
     ctx.fillStyle = active ? "#34d399" : "#475569";
     ctx.beginPath();
     ctx.arc(36, -26, 3.5, 0, Math.PI * 2);

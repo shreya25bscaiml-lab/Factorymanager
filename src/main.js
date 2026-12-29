@@ -25,18 +25,43 @@ function bootstrap() {
     };
   };
 
+  const syncCursor = () => {
+    canvas.style.cursor = scene.getCursor();
+  };
+
   canvas.addEventListener("pointermove", (event) => {
     const { x, y } = getCanvasPoint(event);
-    scene.setPointer(x, y, true);
+    scene.onPointerMove(x, y);
+    syncCursor();
   });
 
   canvas.addEventListener("pointerdown", (event) => {
     const { x, y } = getCanvasPoint(event);
-    scene.setPointer(x, y, true);
-    scene.handleClick(x, y);
+    if (canvas.setPointerCapture) {
+      canvas.setPointerCapture(event.pointerId);
+    }
+    scene.onPointerDown(x, y);
+    syncCursor();
   });
 
-  canvas.addEventListener("pointerleave", () => scene.setPointer(null, null, false));
+  canvas.addEventListener("pointerup", (event) => {
+    const { x, y } = getCanvasPoint(event);
+    if (canvas.releasePointerCapture && canvas.hasPointerCapture?.(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+    scene.onPointerUp(x, y);
+    syncCursor();
+  });
+
+  canvas.addEventListener("pointercancel", () => {
+    scene.onPointerLeave();
+    syncCursor();
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    scene.onPointerLeave();
+    syncCursor();
+  });
 
   const loop = new AnimationLoop(
     {

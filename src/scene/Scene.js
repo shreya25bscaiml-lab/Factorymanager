@@ -29,6 +29,8 @@ export class Scene {
     this.timeRemaining = levelCfg.timeLimitSeconds;
 
     this.slotManager = new SlotManager();
+    this.dragState = null;
+    this._dragThreshold = 6;
 
     // Sample active orders from centralized order config
     this.orders = [
@@ -74,22 +76,131 @@ export class Scene {
   }
 
   /**
+   * Begins a potential drag or slot click.
+   * @param {number} x
+   * @param {number} y
+   */
+  onPointerDown(x, y) {
+    this.setPointer(x, y, true);
+    const slotIndex = this._findSlotAt(x, y);
+
+    if (slotIndex !== null) {
+      const slot = this.slotManager.slots[slotIndex];
+      if (slot && slot.unlocked && slot.machineType) {
+        this.dragState = {
+          sourceSlotIndex: slotIndex,
+          machineType: slot.machineType,
+          startX: x,
+          startY: y,
+          currentX: x,
+          currentY: y,
+          isDragging: false,
+          targetSlotIndex: slotIndex,
+        };
+        return;
+      }
+    }
+
+    this.dragState = null;
+  }
+
+  /**
+   * Updates pointer hover and active drag position/target slot.
+   * @param {number} x
+   * @param {number} y
+   */
+  onPointerMove(x, y) {
+    this.setPointer(x, y, true);
+
+    if (!this.dragState) return;
+
+    this.dragState.currentX = x;
+    this.dragState.currentY = y;
+
+    if (!this.dragState.isDragging) {
+      const dist = Math.hypot(x - this.dragState.startX, y - this.dragState.startY);
+      if (dist >= this._dragThreshold) {
+        this.dragState.isDragging = true;
+        this.slotManager.selectedSlotIndex = null;
+      }
+    }
+
+    if (this.dragState.isDragging) {
+      this.dragState.targetSlotIndex = this._findSlotAt(x, y);
+    }
+  }
+
+  /**
+   * Completes a drag-and-drop reposition or falls back to click-to-select/move.
+   * @param {number} x
+   * @param {number} y
+   */
+  onPointerUp(x, y) {
+    this.setPointer(x, y, true);
+
+    if (this.dragState && this.dragState.isDragging) {
+      const { sourceSlotIndex, targetSlotIndex } = this.dragState;
+      if (targetSlotIndex !== null && targetSlotIndex !== sourceSlotIndex) {
+        this.slotManager.moveOrSwap(sourceSlotIndex, targetSlotIndex);
+      }
+      this.dragState = null;
+      return;
+    }
+
+    this.dragState = null;
+    this.handleClick(x, y);
+  }
+
+  /**
+   * Cancels an in-progress drag when pointer leaves the canvas.
+   */
+  onPointerLeave() {
+    this.setPointer(null, null, false);
+    this.dragState = null;
+  }
+
+  /**
+   * Returns the appropriate CSS cursor for the current pointer/drag state.
+   * @returns {string}
+   */
+  getCursor() {
+    if (this.dragState?.isDragging) return "grabbing";
+    if (!this.pointer.active || this.pointer.x === null || this.pointer.y === null) {
+      return "default";
+    }
+
+    const hoveredIdx = this._findSlotAt(this.pointer.x, this.pointer.y);
+    if (hoveredIdx === null) return "default";
+
+    const slot = this.slotManager.slots[hoveredIdx];
+    if (slot?.machineType) return "grab";
+    if (this.slotManager.selectedSlotIndex !== null) return "pointer";
+    return "default";
+  }
+
+  /**
    * Handles pointer clicks on the 4 machine slots to select, move, or swap machines.
    * @param {number} x
    * @param {number} y
    */
   handleClick(x, y) {
-    if (!this.layout) return;
-
-    for (let i = 0; i < this.layout.slots.length; i++) {
-      if (this._isPointInRect(x, y, this.layout.slots[i])) {
-        this.slotManager.handleSlotClick(i);
-        return;
-      }
+    const slotIndex = this._findSlotAt(x, y);
+    if (slotIndex !== null) {
+      this.slotManager.handleSlotClick(slotIndex);
+      return;
     }
 
-    // Clicking outside slots clears selection
     this.slotManager.selectedSlotIndex = null;
+  }
+
+  _findSlotAt(x, y) {
+    if (!this.layout) return null;
+    for (let i = 0; i < this.layout.slots.length; i++) {
+      if (this._isPointInRect(x, y, this.layout.slots[i])) {
+        return i;
+      }
+    }
+    return null;
   }
 
   /**
@@ -243,32 +354,49 @@ export class Scene {
 
     const selectedIdx = this.slotManager.selectedSlotIndex;
     const hasSelection = selectedIdx !== null;
+    const isDragging = Boolean(this.dragState?.isDragging);
 
     for (let i = 0; i < layout.slots.length; i++) {
       const slotRect = layout.slots[i];
       const slotState = this.slotManager.slots[i];
       const isHovered = this._isPointInRect(this.pointer.x, this.pointer.y, slotRect);
-      MachineRenderer.drawSlot(
-        ctx,
-        slotRect,
-        slotState,
-        this.elapsed,
+
+      MachineRenderer.drawSlot(ctx, slotRect, slotState, this.elapsed, {
         isHovered,
-        selectedIdx === i,
-        hasSelection
-      );
+        isSelected: selectedIdx === i,
+        hasSelection,
+        isDragSource: isDragging && this.dragState.sourceSlotIndex === i,
+        isDropTarget: isDragging && this.dragState.targetSlotIndex === i,
+        draggedMachineType: isDragging ? this.dragState.machineType : null,
+      });
     }
 
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    ctx.fillStyle = hasSelection ? "#7dd3fc" : "#64748b";
+    ctx.fillStyle = isDragging || hasSelection ? "#7dd3fc" : "#64748b";
     ctx.font = "11px system-ui, -apple-system, sans-serif";
-    const hint = hasSelection
-      ? "Click any of the 4 slots to move or swap the selected machine"
-      : "Click Assembler or Presser to move it to any of the 4 slots";
+    const hint = isDragging
+      ? "Release over any of the 4 slots to place or swap"
+      : hasSelection
+        ? "Click any of the 4 slots to move or swap the selected machine"
+        : "Drag or click Assembler / Presser to reposition across the 4 slots";
     ctx.fillText(hint, area.x + area.w / 2, area.y + area.h - 10);
 
     ctx.restore();
+
+    if (isDragging) {
+      const validTarget =
+        this.dragState.targetSlotIndex !== null &&
+        this.dragState.targetSlotIndex !== this.dragState.sourceSlotIndex;
+      MachineRenderer.drawDragGhost(
+        ctx,
+        this.dragState.machineType,
+        this.dragState.currentX,
+        this.dragState.currentY,
+        this.elapsed,
+        validTarget
+      );
+    }
   }
 
   _drawConveyorTrack(ctx, conveyor) {
