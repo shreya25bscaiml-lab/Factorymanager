@@ -309,25 +309,30 @@ export class Scene {
     const cy = y + h / 2;
     const pad = 18;
 
+    // Left: Level Title (or compact level badge on narrow screens)
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     ctx.fillStyle = "#f8fafc";
     ctx.font = "700 15px system-ui, -apple-system, sans-serif";
-    ctx.fillText(this.levelName, x + pad, cy);
+    const titleText = w > 720 ? this.levelName : `L${this.level}`;
+    ctx.fillText(titleText, x + pad, cy);
 
-    const statsX = x + Math.min(240, Math.round(w * 0.25));
-    if (w > 600) {
-      ctx.font = "600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-      ctx.fillStyle = this.orderManager.scorePulse > 0.2 ? "#6ee7b7" : "#fbbf24";
-      ctx.fillText(`SCORE ${this.orderManager.score}`, statsX, cy);
+    // Center-Left: Score, Credits & Orders
+    const statsX = x + (w > 720 ? Math.min(240, Math.round(w * 0.25)) : 54);
+    ctx.font = "600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillStyle = this.orderManager.scorePulse > 0.2 ? "#6ee7b7" : "#fbbf24";
+    ctx.fillText(`SCORE ${this.orderManager.score}`, statsX, cy);
 
+    if (w > 480) {
       ctx.fillStyle = "#34d399";
-      ctx.fillText(`CREDITS $${this.credits}`, statsX + 120, cy);
+      ctx.fillText(`$${this.credits}`, statsX + 108, cy);
+    }
 
+    if (w > 600) {
       ctx.fillStyle = "#38bdf8";
       ctx.fillText(
         `ORDERS ${this.orderManager.ordersCompleted}/${this.targetOrders}`,
-        statsX + 250,
+        statsX + 188,
         cy
       );
     }
